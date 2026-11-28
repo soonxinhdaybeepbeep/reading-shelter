@@ -1,5 +1,5 @@
 {
- "updated": "2026-11-28T01:28:07Z",
+ "updated": "2026-11-28T07:33:44Z",
  "live_at": null,
  "csv_at": "2026-11-28T00:52:47Z",
  "user": "202637799",
@@ -113,7 +113,8 @@
    "read_at": "",
    "added_at": "2026-10-10",
    "year": "2021",
-   "pages": "484"
+   "pages": "484",
+   "cover": "covers/gr-58826579.jpg"
   },
   {
    "id": "gr-50157400",
@@ -126,7 +127,8 @@
    "read_at": "",
    "added_at": "2026-10-10",
    "year": "2020",
-   "pages": "404"
+   "pages": "404",
+   "cover": "covers/gr-50157400.jpg"
   },
   {
    "id": "gr-11275",
@@ -237,7 +239,8 @@
    "read_at": "",
    "added_at": "2026-10-10",
    "year": "1948",
-   "pages": "231"
+   "pages": "231",
+   "cover": "covers/gr-13496913.jpg"
   },
   {
    "id": "gr-12091274",
@@ -250,7 +253,8 @@
    "read_at": "",
    "added_at": "2026-10-10",
    "year": "2013",
-   "pages": "526"
+   "pages": "526",
+   "cover": "covers/gr-12091274.jpg"
   },
   {
    "id": "gr-202648390",
@@ -263,7 +267,8 @@
    "read_at": "",
    "added_at": "2026-10-10",
    "year": "2023",
-   "pages": "340"
+   "pages": "340",
+   "cover": "covers/gr-202648390.jpg"
   },
   {
    "id": "gr-29721196",
@@ -276,7 +281,8 @@
    "read_at": "",
    "added_at": "2026-10-10",
    "year": "2016",
-   "pages": "164"
+   "pages": "164",
+   "cover": "covers/gr-29721196.jpg"
   },
   {
    "id": "gr-34832000",
@@ -289,7 +295,8 @@
    "read_at": "",
    "added_at": "2026-10-10",
    "year": "2017",
-   "pages": "259"
+   "pages": "259",
+   "cover": "covers/gr-34832000.jpg"
   },
   {
    "id": "gr-17950521",
@@ -302,7 +309,8 @@
    "read_at": "",
    "added_at": "2026-10-10",
    "year": "2011",
-   "pages": "396"
+   "pages": "396",
+   "cover": "covers/gr-17950521.jpg"
   },
   {
    "id": "gr-13409211",
@@ -315,7 +323,8 @@
    "read_at": "",
    "added_at": "2026-10-10",
    "year": "1993",
-   "pages": "153"
+   "pages": "153",
+   "cover": "covers/gr-13409211.jpg"
   },
   {
    "id": "gr-217163697",
@@ -342,7 +351,8 @@
    "read_at": "",
    "added_at": "2026-07-13",
    "year": "2016",
-   "pages": "320"
+   "pages": "320",
+   "cover": "covers/gr-32722569.jpg"
   },
   {
    "id": "gr-12134990",
@@ -355,7 +365,8 @@
    "read_at": "",
    "added_at": "2026-07-13",
    "year": "1986",
-   "pages": "388"
+   "pages": "388",
+   "cover": "covers/gr-12134990.jpg"
   }
  ]
 }
