@@ -112,6 +112,7 @@ const sync = {
         if (data.length < 1000) break; from += 1000;
       }
       if (store.merge(got)) render();
+      processInbox();
       ls.set('pulledAt', latest);
       this.dot('ok');
     } catch (e) { console.error(e); this.dot('err'); toast('Sync failed: ' + (e.message || e)); }
@@ -639,7 +640,7 @@ function renderToday(force) {
     const sh = cutShape(rng('cut' + id));
     const cut = b?.cover ? `<div class="piece in-card"><div class="scrap" style="clip-path:${sh}"><img class="ht" data-src="${esc(b.cover)}" data-crop="0,0,1,1" alt="" style="clip-path:${sh}"></div></div>` : '';
     const body = isW ? `<div class="body"><div class="word">${esc(it.word)}</div><div class="ipa">${esc(it.ipa || '')}</div><div class="meaning hidden" data-reveal tabindex="0" role="button" aria-label="Show meaning">${esc(it.meaning_vi || '')}</div>${it.example ? `<div class="ex">${esc(it.example)}</div>` : ''}</div>`
-      : `<div class="body"><p class="quote">${esc(it.text)}</p>${it.page ? `<small>p. ${esc(it.page)}</small>` : ''}${it.note ? `<p class="ex">${esc(it.note)}</p>` : ''}</div>`;
+      : `<div class="body"><p class="quote">${esc(it.text)}</p>${it.page ? `<small>${esc(pageLabel(it.page))}</small>` : ''}${it.note ? `<p class="ex">${esc(it.note)}</p>` : ''}</div>`;
     return `<article class="card ${isW ? 'w' : 'q'}" style="${tearStyle('card' + id, 9)}" data-n="${n}">
       <div class="tag">${isW ? 'new word' : 'quote'}</div>${body}
       <div class="foot">${src}${barcode(id)}</div>
@@ -668,7 +669,7 @@ function renderQuotes() {
   const sel = $('#quotesBook').value;
   $('#quotesBook').innerHTML = bookOptions(sel, true);
   const qs = store.list('quote').filter(q => !sel || q.book === sel).sort((a, b) => (b.added || '').localeCompare(a.added || ''));
-  $('#quotesList').innerHTML = qs.map(q => `<div class="item" data-id="${esc(q.id)}" style="${tearStyle('q' + q.id, 5)}" tabindex="0"><span class="qt">${esc(q.text)}</span><small>${esc(bookById(q.book)?.title || '')}${q.page ? ' · p. ' + esc(q.page) : ''}</small></div>`).join('')
+  $('#quotesList').innerHTML = qs.map(q => `<div class="item" data-id="${esc(q.id)}" style="${tearStyle('q' + q.id, 5)}" tabindex="0"><span class="qt">${esc(q.text)}</span><small>${esc(bookById(q.book)?.title || '')}${q.page ? ' · ' + esc(pageLabel(q.page)) : ''}</small></div>`).join('')
     || `<div class="empty" style="${tearStyle('eq')}"><h2>No quotes yet</h2><p>Tap Add quote and take a photo of the page. The text is pulled out for you.</p></div>`;
 }
 let shelf = ls.get('shelf', 'currently-reading');
@@ -708,6 +709,80 @@ function renderBook(id) {
   $$('[data-qid]', el).forEach(n => n.onclick = () => quoteSheet(store.get(n.dataset.qid)));
 }
 
+// ---------- highlights from Apple Books, Kindle and My Clippings.txt ----------
+const pageLabel = pg => /^loc/i.test(pg) ? pg : 'p. ' + pg;
+const normT = v => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/\([^)]*\)/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+function parseShared(raw) {
+  let t = String(raw || '').replace(/\r/g, '').trim(), title = '', author = '', source = '';
+  t = t.replace(/\n*\s*(This material may be protected by copyright\.?|Tài liệu này có thể được bảo vệ bản quyền\.?)\s*$/i, '');
+  // Apple Books: the quote, then "Excerpt From", the title and the author on their own lines.
+  let m = t.match(/\n+\s*(?:Excerpt From|Trích đoạn từ|Trích từ|Trích dẫn từ)[:\s]*\n?([^\n]+)\n([^\n]+)\s*$/i);
+  if (m) { title = m[1]; author = m[2]; t = t.slice(0, m.index); source = 'Apple Books'; }
+  // Kindle app: the quote, then "Title by Author" (sometimes "from ..." and a read.amazon link).
+  if (!title) {
+    const noLink = t.replace(/\n+\s*https?:\/\/\S+\s*$/, '');
+    m = noLink.match(/\n+\s*(?:from\s+)?["“]?([^\n"”]+?)["”]?\s+(?:by|của)\s+([^\n]+?)\s*(?:\(?via Kindle\)?)?\s*$/i);
+    if (m) { title = m[1]; author = m[2]; t = noLink.slice(0, m.index); source = 'Kindle'; }    if (!m) {
+      m = noLink.match(/["”]\s*[—–-]?\s*from\s+["“]?(.+?)["”]?\s+by\s+([^\n]+?)\s*$/i);
+      if (m) { title = m[1]; author = m[2]; t = noLink.slice(0, m.index + 1); source = 'Kindle'; }
+    }
+  }
+  t = t.replace(/\n+\s*https?:\/\/\S+\s*$/, '').trim().replace(/^["“”']+|["“”']+$/g, '').trim();
+  return { text: t, title: title.trim(), author: author.trim().replace(/[.;]$/, ''), source };
+}
+function bookFor(title, author) {
+  if (!title) return null;
+  const nt = normT(title), books = allBooks();
+  const hit = books.find(b => normT(b.title) === nt) || books.find(b => { const bt = normT(b.title); return bt.length > 3 && (bt.startsWith(nt) || nt.startsWith(bt)); });
+  if (hit) return hit.id;
+  const id = 'my-' + slug(title).slice(0, 40) + '-' + Date.now().toString(36);
+  store.put('book', { title, author, shelf: 'currently-reading', added_at: nowISO() }, id);
+  return id;
+}
+// Quotes saved by the iPhone Shortcut arrive raw; file them under the right book.
+function processInbox() {
+  let n = 0;
+  for (const q of store.list('quote').filter(q => q.raw)) {
+    const p = parseShared(q.text);
+    store.put('quote', { ...q, id: undefined, raw: undefined, text: p.text || q.text, book: q.book || bookFor(p.title, p.author), source: p.source || 'Shortcut', added: q.added || nowISO() }, q.id);
+    n++;
+  }
+  if (n) { toast(`${n} new highlight${n > 1 ? 's' : ''} added to Quotes`); if (view === 'quotes' || view === 'today') render(); setTimeout(fillMissingCovers, 1500); }
+}
+function importClippings(text) {
+  const have = new Set(store.list('quote').map(q => normT(q.text)));
+  let added = 0, skipped = 0;
+  for (const block of text.replace(/﻿/g, '').replace(/\r/g, '').split(/^=+\s*$/m)) {
+    const lines = block.split('\n').map(l => l.trim()).filter(Boolean);
+    if (lines.length < 3) continue;
+    const meta = lines[1];
+    if (/bookmark|dấu trang/i.test(meta) || /^-\s*(your note|ghi chú)/i.test(meta)) continue;
+    const quote = lines.slice(2).join(' ').trim();
+    if (!quote) continue;
+    if (have.has(normT(quote))) { skipped++; continue; }
+    const tm = lines[0].match(/^(.*?)\s*\(([^()]*)\)\s*$/);
+    const title = (tm ? tm[1] : lines[0]).trim(), author = tm ? tm[2].trim() : '';
+    const page = (meta.match(/(?:page|trang)\s+([\w-]+)/i) || [])[1] || '';
+    const loc = (meta.match(/(?:location|vị trí)\s+([\d-]+)/i) || [])[1] || '';
+    const when = (meta.match(/\|\s*(?:Added on|Đã thêm vào)\s+(.+)$/i) || [])[1];
+    const d = when ? new Date(when) : null;
+    store.put('quote', { text: quote, book: bookFor(title, author), page: page || (loc ? 'loc ' + loc : ''), source: 'Kindle', added: d && !isNaN(d) ? d.toISOString() : nowISO() });
+    have.add(normT(quote)); added++;
+  }
+  toast(added ? `Imported ${added} highlights${skipped ? `, ${skipped} already saved` : ''}` : skipped ? 'All of these highlights are already saved' : 'No highlights found in that file');
+  render(); setTimeout(fillMissingCovers, 1500);
+}
+const randToken = () => [...crypto.getRandomValues(new Uint8Array(24))].map(b => b.toString(16).padStart(2, '0')).join('');
+function renderShortcutPanel() {
+  const box = $('#scValues'); if (!box) return;
+  const tok = prefs().inboxToken, cfg = getCfg();
+  $('#scMake').hidden = !!tok;
+  box.hidden = !tok;
+  if (!tok || !cfg) return;
+  const vals = [['URL', `${cfg.url}/rest/v1/rpc/save_quote`], ['apikey', cfg.key], ['p_token', tok]];
+  box.innerHTML = vals.map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><code>${esc(v.length > 46 ? v.slice(0, 22) + '…' + v.slice(-12) : v)}</code><button class="btn ghost small" data-copy="${esc(v)}">Copy</button></div>`).join('');
+}
+
 // ---------- import / export ----------
 function importData(j) {
   let n = 0;
@@ -738,7 +813,7 @@ function render() {
   if (view === 'quotes') { renderQuotes(); document.body.classList.add('quotes-bg'); }
   if (view === 'books') renderBooks();
   if (view === 'book') renderBook(decodeURIComponent(arg || ''));
-  if (view === 'settings') { const p = prefs(); $('#dailyCount').value = p.dailyCount; $('#dailyMix').value = p.dailyMix; sync.renderSettings(); }
+  if (view === 'settings') { renderShortcutPanel(); const p = prefs(); $('#dailyCount').value = p.dailyCount; $('#dailyMix').value = p.dailyMix; sync.renderSettings(); }
   applyTears();
 }
 window.addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
@@ -788,6 +863,19 @@ window.addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
     sync.renderSettings(); ls.set('pulledAt', '1970-01-01T00:00:00Z'); sync.run(); toast('Signed in');
   };
   $('#syncNow').onclick = () => sync.run();
+  $('#scMake').onclick = async () => {
+    if (!sync.user) { $('#scNote').textContent = 'Sign in above first.'; return; }
+    const token = randToken();
+    const { error } = await sync.sb.from('inbox_tokens').insert({ token });
+    if (error) { $('#scNote').textContent = 'Could not make the link: ' + error.message; return; }
+    setPrefs({ inboxToken: token }); renderShortcutPanel(); $('#scNote').textContent = 'Done. Copy the three values into the Shortcut.';
+  };
+  $('#scValues').addEventListener('click', async e => {
+    const b = e.target.closest('[data-copy]'); if (!b) return;
+    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy', 1500); } catch { $('#importText').value = b.dataset.copy; toast('Copy blocked: the value is in the box under Your data'); }
+  });
+  $('#clipFile2').onchange = async e => { const f = e.target.files[0]; if (f) importClippings(await f.text()); e.target.value = ''; };
+  $('#clipFile').onchange = async e => { const f = e.target.files[0]; if (f) importClippings(await f.text()); e.target.value = ''; };
   $('#copyWidget').onclick = async () => {
     const email = sync.user?.email;
     if (!email) { $('#widgetNote').textContent = 'Sign in above first, so the widget knows which account to read.'; return; }
@@ -817,5 +905,6 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update(); document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update(); }); });
 }
 await loadGoodreads();
+processInbox();
 render();
 sync.init();

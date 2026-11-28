@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;700&family=Playfair+Display:wght@700;900&family=Montserrat:wght@600;700&family=Patrick+Hand&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=9">
+<link rel="stylesheet" href="app.css?v=10">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -96,7 +96,8 @@
     <div class="poster" data-title="Quotes" data-seed="quotes"></div>
     <div class="list-head">
 
-      <button class="btn" id="addQuote"><svg><use href="#i-plus"/></svg> Add quote</button>
+      <div class="row"><label class="btn ghost file-btn">Import Kindle clippings<input type="file" id="clipFile2" accept=".txt,text/plain" hidden></label>
+      <button class="btn" id="addQuote"><svg><use href="#i-plus"/></svg> Add quote</button></div>
     </div>
     <select id="quotesBook" aria-label="Filter by book" class="filter"></select>
     <div id="quotesList" class="cards"></div>
@@ -163,6 +164,26 @@
       <p class="sub" id="widgetNote"></p>
     </div>
 
+    <div class="panel torn-box" id="shortcutPanel">
+      <h2>Save highlights from Books and Kindle</h2>
+      <p class="sub">Select text in Apple Books or the Kindle app, tap Share, then Save to Shelter. The quote lands in Quotes under the right book. You set up the Shortcut once.</p>
+      <button class="btn" id="scMake">Make my Shelter link</button>
+      <div id="scValues" class="kvs" hidden></div>
+      <p class="sub" id="scNote"></p>
+      <ol class="steps">
+        <li>Open the <b>Shortcuts</b> app, tap <b>+</b>, and name the shortcut <b>Save to Shelter</b>.</li>
+        <li>Tap the <b>ⓘ</b> button at the bottom, turn on <b>Show in Share Sheet</b>, then tap Done.</li>
+        <li>At the top, tap <b>Receive … from Share Sheet</b> and keep only <b>Text</b> and <b>Rich Text</b>.</li>
+        <li>Add the action <b>Get Contents of URL</b>. Paste the <b>URL</b> above.</li>
+        <li>Tap the arrow to show more. Set <b>Method</b> to POST.</li>
+        <li>Under <b>Headers</b>, add one: key <code>apikey</code>, value: paste the <b>apikey</b> above.</li>
+        <li>Under <b>Request Body</b>, choose <b>JSON</b>. Add a Text field <code>p_token</code> and paste the <b>p_token</b> above. Add a Text field <code>p_text</code> and pick the variable <b>Shortcut Input</b>.</li>
+        <li>Add the action <b>Show Notification</b> and type: Saved to Shelter.</li>
+      </ol>
+      <p class="sub">Highlights made on a Kindle device: connect it to your computer, open the <code>documents</code> folder, and import <code>My Clippings.txt</code> here or on the Quotes screen.</p>
+      <label class="btn ghost file-btn">Import My Clippings.txt<input type="file" id="clipFile" accept=".txt,text/plain" hidden></label>
+    </div>
+
     <div class="panel torn-box">
       <h2>Daily review</h2>
       <label class="inline">Cards per day
@@ -190,7 +211,7 @@
 <dialog id="sheet" class="sheet"><div id="sheetBody"></div></dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="config.js?v=9"></script>
-<script type="module" src="app.js?v=9"></script>
+<script src="config.js?v=10"></script>
+<script type="module" src="app.js?v=10"></script>
 </body>
 </html>

@@ -258,3 +258,7 @@ textarea{margin:.8rem 0 .5rem;resize:vertical}
   main{padding-bottom:calc(120px + var(--safe-b))}
   .sheet > div{padding-bottom:calc(28px + var(--safe-b))}
 }
+.kvs{display:grid;gap:.5rem;margin:.8rem 0}
+.kv{display:grid;grid-template-columns:5.5rem minmax(0,1fr) auto;gap:.6rem;align-items:center}
+.kv span{font-weight:700}.kv code{font-size:13px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:.35rem .5rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.panel code{font-size:.92em}
