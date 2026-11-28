@@ -251,3 +251,8 @@ textarea{margin:.8rem 0 .5rem;resize:vertical}
 .results li.res{display:grid;gap:4px}
 .own-cover{justify-self:start;font-size:14px;color:var(--blue);text-decoration:underline;cursor:pointer;padding:2px 4px;min-height:32px;display:inline-flex;align-items:center}
 .steps{margin:.8rem 0 1rem;padding-left:1.3rem}.steps li{margin:.35rem 0}.steps a{color:var(--blue)}
+/* keep the last lines clear of the bottom tab bar (this must come after the main rule) */
+@media (max-width:760px){
+  main{padding-bottom:calc(120px + var(--safe-b))}
+  .sheet > div{padding-bottom:calc(28px + var(--safe-b))}
+}
