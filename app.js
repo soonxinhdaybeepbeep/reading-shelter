@@ -71,7 +71,7 @@ const setPrefs = p => store.put('prefs', { ...prefs(), ...p }, 'prefs');
 
 // ---------- sync (Supabase) ----------
 const getCfg = () => ls.get('supa', null) || (window.SHELTER_CONFIG?.supabaseUrl ? { url: window.SHELTER_CONFIG.supabaseUrl, key: window.SHELTER_CONFIG.supabaseKey } : null);
-const SUPA_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
+const SUPA_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 const sync = {
   sb: null, user: null, timer: null, busy: false,
   dot(s) { $('#syncDot').className = 'sync-dot ' + (s || ''); },
@@ -125,7 +125,7 @@ const sync = {
     $('#signedIn').hidden = !this.user;
     $('#syncState').textContent = this.user ? `Signed in as ${this.user.email}. Your words, quotes and books sync to every device you sign in on.`
       : cfg ? 'Connected to Supabase. Sign in, or create your account on the first device.' : 'Not connected. Your data is saved on this device only.';
-    if (!this.user) this.dot(cfg ? 'err' : '');
+    if (!this.user) this.dot('');
   },
 };
 
@@ -205,6 +205,7 @@ function bookOptions(sel, withAll) {
 }
 
 // ---------- covers: halftone cutouts ----------
+const COLOR_CUTS = new URLSearchParams(location.search).get('collage') === 'color' || window.SHELTER_CONFIG?.collage === 'color';
 const htCache = new Map();
 // Black-and-white halftone of part of a cover, for the collage pieces. crop = [x, y, w, h] as fractions.
 function halftone(src, crop = [0, 0, 1, 1]) {
@@ -218,6 +219,7 @@ function halftone(src, crop = [0, 0, 1, 1]) {
         const W = 320, H = Math.round(W * sh / sw);
         const c = document.createElement('canvas'); c.width = W; c.height = H;
         const x = c.getContext('2d', { willReadFrequently: true });
+        if (COLOR_CUTS) { x.filter = 'saturate(1.25) contrast(1.08)'; x.drawImage(img, sx, sy, sw, sh, 0, 0, W, H); res(c.toDataURL('image/jpeg', .85)); return; }
         x.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
         const d = x.getImageData(0, 0, W, H).data;
         x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.fillStyle = '#111';
@@ -621,7 +623,7 @@ function renderBooks() {
   const cur = prefs().currentBook;
   const bs = allBooks().filter(b => (b.shelf || 'currently-reading') === shelf).sort((a, b) => (b.read_at || b.added_at || '').localeCompare(a.read_at || a.added_at || ''));
   $('#booksGrid').innerHTML = bs.map(b => `<button class="bk" data-id="${esc(b.id)}">${coverHTML(b)}<b>${esc(b.title)}</b><small>${esc(b.author || '')}</small>${b.id === cur ? '<br><span class="cur">current book</span>' : ''}</button>`).join('')
-    || `<p class="sub">No books on this shelf.</p>`;
+    || `<p class="sub" style="grid-column:1/-1">No books on this shelf.</p>`;
   $('#grNote').textContent = grNote();
   hydrateCovers($('#booksGrid'));
 }

@@ -10,6 +10,7 @@ LAYOUT: one column on phone with a bottom tab bar; wider deck and grids on lapto
   --bg:var(--blue); --on-bg:#fff; --line:#d9d7cf;
   --hand:"Patrick Hand","Comic Sans MS",cursive;
   --display:"Playfair Display",Georgia,"Times New Roman",serif;
+  --title:"Montserrat",system-ui,sans-serif;
   --body:"Be Vietnam Pro",system-ui,-apple-system,"Segoe UI",sans-serif;
   --safe-b:env(safe-area-inset-bottom,0px); --safe-t:env(safe-area-inset-top,0px);
   color-scheme:light;
@@ -239,3 +240,10 @@ textarea{margin:.8rem 0 .5rem;resize:vertical}
 .linkish{border:0;background:none;padding:0;color:var(--blue);text-decoration:underline;font:inherit;cursor:pointer}
 .cover-prev{width:60px;height:90px;object-fit:cover;border-radius:3px}
 .results .linkish{display:inline;width:auto;border:0;padding:0;background:none;color:var(--blue)}
+
+/* book titles in Montserrat, normal case, easier to read */
+.bk b,.book-hero h1,.card .src b,.results b,.cover.ph{font-family:var(--title);font-weight:700;text-transform:none;letter-spacing:0}
+.bk b{font-size:15px;line-height:1.25}
+.book-hero h1{font-size:clamp(26px,5vw,40px);line-height:1.15}
+.card .src b{font-size:17px}
+.cover.ph{font-size:14px}
