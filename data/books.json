@@ -1,21 +1,9 @@
 {
- "updated": "2026-11-28T00:52:47Z",
- "csv_at": "2026-11-28T00:52:47Z",
+ "updated": "2026-11-28T00:54:24Z",
  "live_at": null,
+ "csv_at": "2026-11-28T00:52:47Z",
+ "user": "202637799",
  "books": [
-  {
-   "id": "gr-199798217",
-   "gr_id": "199798217",
-   "title": "The Lion Women of Tehran",
-   "author": "Marjan Kamali",
-   "isbn": "9781668036587",
-   "shelf": "read",
-   "rating": "5.0",
-   "read_at": "",
-   "added_at": "2026-10-13",
-   "year": "2024",
-   "pages": "336"
-  },
   {
    "id": "gr-33313",
    "gr_id": "33313",
@@ -27,7 +15,8 @@
    "read_at": "",
    "added_at": "2026-11-09",
    "year": "2000",
-   "pages": "312"
+   "pages": "312",
+   "cover": "covers/gr-33313.jpg"
   },
   {
    "id": "gr-35900387",
@@ -40,7 +29,50 @@
    "read_at": "",
    "added_at": "2026-11-02",
    "year": "2017",
-   "pages": "386"
+   "pages": "386",
+   "cover": "covers/gr-35900387.jpg"
+  },
+  {
+   "id": "gr-32620332",
+   "gr_id": "32620332",
+   "title": "The Seven Husbands of Evelyn Hugo",
+   "author": "Taylor Jenkins Reid",
+   "isbn": "9781501139239",
+   "shelf": "to-read",
+   "rating": "0",
+   "read_at": "",
+   "added_at": "2026-10-10",
+   "year": "2017",
+   "pages": "389",
+   "cover": "covers/gr-32620332.jpg"
+  },
+  {
+   "id": "gr-61439040",
+   "gr_id": "61439040",
+   "title": "1984",
+   "author": "George Orwell",
+   "isbn": "9780452284234",
+   "shelf": "to-read",
+   "rating": "0",
+   "read_at": "",
+   "added_at": "2026-10-10",
+   "year": "1949",
+   "pages": "368",
+   "cover": "covers/gr-61439040.jpg"
+  },
+  {
+   "id": "gr-199798217",
+   "gr_id": "199798217",
+   "title": "The Lion Women of Tehran",
+   "author": "Marjan Kamali",
+   "isbn": "9781668036587",
+   "shelf": "read",
+   "rating": "5.0",
+   "read_at": "",
+   "added_at": "2026-10-13",
+   "year": "2024",
+   "pages": "336",
+   "cover": "covers/gr-199798217.jpg"
   },
   {
    "id": "gr-27413510",
@@ -105,7 +137,8 @@
    "read_at": "",
    "added_at": "2026-10-10",
    "year": "1994",
-   "pages": "607"
+   "pages": "607",
+   "cover": "covers/gr-11275.jpg"
   },
   {
    "id": "gr-9557",
@@ -118,7 +151,8 @@
    "read_at": "",
    "added_at": "2026-10-10",
    "year": "1999",
-   "pages": "229"
+   "pages": "229",
+   "cover": "covers/gr-9557.jpg"
   },
   {
    "id": "gr-17799",
@@ -131,7 +165,8 @@
    "read_at": "",
    "added_at": "2026-10-10",
    "year": "1992",
-   "pages": "190"
+   "pages": "190",
+   "cover": "covers/gr-17799.jpg"
   },
   {
    "id": "gr-10357575",
@@ -144,7 +179,8 @@
    "read_at": "",
    "added_at": "2026-10-10",
    "year": "2009",
-   "pages": "944"
+   "pages": "944",
+   "cover": "covers/gr-10357575.jpg"
   },
   {
    "id": "gr-239775146",
@@ -157,7 +193,8 @@
    "read_at": "",
    "added_at": "2026-10-10",
    "year": "2002",
-   "pages": "467"
+   "pages": "467",
+   "cover": "covers/gr-239775146.jpg"
   },
   {
    "id": "gr-2195464",
@@ -183,7 +220,8 @@
    "read_at": "",
    "added_at": "2026-10-10",
    "year": "1963",
-   "pages": "206"
+   "pages": "206",
+   "cover": "covers/gr-14029.jpg"
   },
   {
    "id": "gr-13496913",
@@ -277,32 +315,6 @@
    "pages": "153"
   },
   {
-   "id": "gr-32620332",
-   "gr_id": "32620332",
-   "title": "The Seven Husbands of Evelyn Hugo",
-   "author": "Taylor Jenkins Reid",
-   "isbn": "9781501139239",
-   "shelf": "to-read",
-   "rating": "0",
-   "read_at": "",
-   "added_at": "2026-10-10",
-   "year": "2017",
-   "pages": "389"
-  },
-  {
-   "id": "gr-61439040",
-   "gr_id": "61439040",
-   "title": "1984",
-   "author": "George Orwell",
-   "isbn": "9780452284234",
-   "shelf": "to-read",
-   "rating": "0",
-   "read_at": "",
-   "added_at": "2026-10-10",
-   "year": "1949",
-   "pages": "368"
-  },
-  {
    "id": "gr-217163697",
    "gr_id": "217163697",
    "title": "My Friends",
@@ -313,7 +325,8 @@
    "read_at": "",
    "added_at": "2026-10-10",
    "year": "2025",
-   "pages": "436"
+   "pages": "436",
+   "cover": "covers/gr-217163697.jpg"
   },
   {
    "id": "gr-32722569",
