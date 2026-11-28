@@ -66,6 +66,9 @@ def from_html(shelf):
         doc = get(url).decode("utf-8", "replace")
         rows = re.findall(r'<tr[^>]+class="bookalike review"[^>]*>(.*?)</tr>', doc, re.S)
         if not rows:
+            if page == 1:
+                hint = "sign-in page" if "sign_in" in doc or "Sign in" in doc[:20000] else "no book rows"
+                print(f"{shelf} via page: {hint} ({len(doc)} chars)", file=sys.stderr)
             break
         for row in rows:
             m = re.search(r'href="/book/show/(\d+)[^"]*"[^>]*title="([^"]*)"', row) or re.search(r'href="/book/show/(\d+)[^"]*"[^>]*>\s*([^<]+)', row)
@@ -102,9 +105,16 @@ def best_cover(b):
     cands = []
     try:
         page = get(f"https://www.goodreads.com/book/show/{b['gr_id']}").decode("utf-8", "replace")
-        m = re.search(r'<meta[^>]+property="og:image"[^>]+content="([^"]+)"', page)
-        if m and "nophoto" not in m.group(1):
-            cands.append(original(html.unescape(m.group(1))))
+        found = re.findall(r'<meta[^>]+(?:property|name)="og:image"[^>]*content="([^"]+)"', page)
+        found += re.findall(r'<meta[^>]+content="([^"]+)"[^>]*(?:property|name)="og:image"', page)
+        found += [u.replace("\\u002F", "/") for u in re.findall(r'"imageUrl":"([^"]+)"', page)]
+        found += re.findall(r'class="ResponsiveImage"[^>]+src="([^"]+)"', page)
+        for u in found:
+            u = html.unescape(u)
+            if "nophoto" not in u and u.startswith("http"):
+                cands.append(original(u))
+        if not found:
+            print(f"  book page {b['gr_id']}: no image tag ({len(page)} chars)", file=sys.stderr)
     except Exception as e:
         print(f"  book page {b['gr_id']}: {e}", file=sys.stderr)
     gr = b.get("gr_cover") or ""
