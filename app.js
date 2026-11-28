@@ -70,12 +70,13 @@ const prefs = () => store.get('prefs') || { currentBook: null, dailyCount: 10, d
 const setPrefs = p => store.put('prefs', { ...prefs(), ...p }, 'prefs');
 
 // ---------- sync (Supabase) ----------
+const getCfg = () => ls.get('supa', null) || (window.SHELTER_CONFIG?.supabaseUrl ? { url: window.SHELTER_CONFIG.supabaseUrl, key: window.SHELTER_CONFIG.supabaseKey } : null);
 const SUPA_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
 const sync = {
   sb: null, user: null, timer: null, busy: false,
   dot(s) { $('#syncDot').className = 'sync-dot ' + (s || ''); },
   async init() {
-    const cfg = ls.get('supa', null);
+    const cfg = getCfg();
     this.renderSettings();
     if (!cfg) return;
     try {
@@ -117,7 +118,7 @@ const sync = {
     this.busy = false;
   },
   renderSettings() {
-    const cfg = ls.get('supa', null);
+    const cfg = getCfg();
     $('#cfgUrl').value = cfg?.url || ''; $('#cfgKey').value = cfg?.key || '';
     $('#cfgForm').hidden = !!(cfg && this.user);
     $('#authForm').hidden = !cfg || !!this.user;
