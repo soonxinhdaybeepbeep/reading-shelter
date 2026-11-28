@@ -101,6 +101,17 @@ def original(url):
     return re.sub(r"\._[A-Z0-9_,]+_(?=\.(jpg|png))", "", url)
 
 
+def isbn10(i):
+    i = re.sub(r"[^0-9X]", "", str(i or "").upper())
+    if len(i) == 10:
+        return i
+    if len(i) != 13 or not i.startswith("978"):
+        return ""
+    core = i[3:12]
+    c = (11 - sum((10 - k) * int(core[k]) for k in range(9)) % 11) % 11
+    return core + ("X" if c == 10 else str(c))
+
+
 def best_cover(b):
     cands = []
     try:
@@ -123,12 +134,28 @@ def best_cover(b):
     if b.get("isbn"):
         cands.append(f"https://covers.openlibrary.org/b/isbn/{b['isbn']}-L.jpg?default=false")
     try:
+        ol = json.loads(get("https://openlibrary.org/search.json?" + urllib.parse.urlencode({"title": b["title"], "author": b["author"], "limit": 5, "fields": "cover_i"})))
+        cands += [f"https://covers.openlibrary.org/b/id/{d['cover_i']}-L.jpg" for d in ol.get("docs", []) if d.get("cover_i")][:2]
+    except Exception:
+        pass
+    if b.get("isbn"):
+        try:
+            j = json.loads(get(f"https://www.googleapis.com/books/v1/volumes?q=isbn:{b['isbn']}&maxResults=1"))
+            t = (j.get("items") or [{}])[0].get("volumeInfo", {}).get("imageLinks", {}).get("thumbnail")
+            if t:
+                cands.append(t.replace("http:", "https:").replace("&edge=curl", "") + "&fife=w800")
+        except Exception:
+            pass
+        i10 = isbn10(b["isbn"])
+        if i10:
+            cands.append(f"https://images-na.ssl-images-amazon.com/images/P/{i10}.01.LZZZZZZZ.jpg")
+    try:
         q = urllib.parse.quote(f'intitle:"{b["title"]}" inauthor:"{b["author"]}"')
         j = json.loads(get(f"https://www.googleapis.com/books/v1/volumes?q={q}&maxResults=1"))
         links = (j.get("items") or [{}])[0].get("volumeInfo", {}).get("imageLinks", {})
         for k in ("extraLarge", "large", "medium", "thumbnail"):
             if links.get(k):
-                cands.append(links[k].replace("http:", "https:").replace("&edge=curl", ""))
+                cands.append(links[k].replace("http:", "https:").replace("&edge=curl", "") + "&fife=w800")
                 break
     except Exception:
         pass

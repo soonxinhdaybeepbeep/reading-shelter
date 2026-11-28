@@ -247,3 +247,6 @@ textarea{margin:.8rem 0 .5rem;resize:vertical}
 .book-hero h1{font-size:clamp(26px,5vw,40px);line-height:1.15}
 .card .src b{font-size:17px}
 .cover.ph{font-size:14px}
+.piece img.raw{aspect-ratio:3/4;object-fit:cover;filter:saturate(1.25) contrast(1.08)}
+.results li.res{display:grid;gap:4px}
+.own-cover{justify-self:start;font-size:14px;color:var(--blue);text-decoration:underline;cursor:pointer;padding:2px 4px;min-height:32px;display:inline-flex;align-items:center}

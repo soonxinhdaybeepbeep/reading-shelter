@@ -205,9 +205,8 @@ function bookOptions(sel, withAll) {
 }
 
 // ---------- covers: halftone cutouts ----------
-const COLOR_CUTS = new URLSearchParams(location.search).get('collage') === 'color' || window.SHELTER_CONFIG?.collage === 'color';
 const htCache = new Map();
-// Black-and-white halftone of part of a cover, for the collage pieces. crop = [x, y, w, h] as fractions.
+// A colour fragment of a cover, for the collage pieces. crop = [x, y, w, h] as fractions.
 function halftone(src, crop = [0, 0, 1, 1]) {
   const key = src + crop.join();
   if (htCache.has(key)) return htCache.get(key);
@@ -219,19 +218,8 @@ function halftone(src, crop = [0, 0, 1, 1]) {
         const W = 320, H = Math.round(W * sh / sw);
         const c = document.createElement('canvas'); c.width = W; c.height = H;
         const x = c.getContext('2d', { willReadFrequently: true });
-        if (COLOR_CUTS) { x.filter = 'saturate(1.25) contrast(1.08)'; x.drawImage(img, sx, sy, sw, sh, 0, 0, W, H); res(c.toDataURL('image/jpeg', .85)); return; }
-        x.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
-        const d = x.getImageData(0, 0, W, H).data;
-        x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.fillStyle = '#111';
-        const step = 4;
-        for (let y = 0; y < H; y += step) for (let xx = 0; xx < W; xx += step) {
-          const i = (y * W + xx) * 4;
-          let g = (d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11) / 255;
-          g = Math.min(1, Math.max(0, (g - .5) * 2.1 + .52));
-          const rad = (1 - g) * step * .66;
-          if (rad > .3) { x.beginPath(); x.arc(xx + step / 2, y + step / 2, rad, 0, 6.2832); x.fill(); }
-        }
-        res(c.toDataURL('image/png'));
+        x.filter = 'saturate(1.25) contrast(1.08)'; x.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
+        res(c.toDataURL('image/jpeg', .85));
       } catch (e) { rej(e); }
     };
     img.onerror = rej; img.src = src;
@@ -250,7 +238,7 @@ function hydrateCovers(root = document) {
   }
   for (const img of $$('img.ht:not([src])', root)) {
     const crop = (img.dataset.crop || '0,0,1,1').split(',').map(Number);
-    halftone(img.dataset.src, crop).then(u => { img.src = u; }).catch(() => { const pc = img.closest('.piece'); if (pc) pc.hidden = true; });
+    halftone(img.dataset.src, crop).then(u => { img.src = u; }).catch(() => { img.classList.add('raw'); img.src = img.dataset.src; });
   }
 }
 
@@ -472,19 +460,74 @@ function wordSheet(w) {
   });
 }
 
+// ---------- finding covers ----------
+function isbn10(i) {
+  i = String(i || '').replace(/[^0-9X]/gi, '');
+  if (i.length === 10) return i;
+  if (i.length !== 13 || !i.startsWith('978')) return '';
+  const core = i.slice(3, 12); let sum = 0;
+  for (let k = 0; k < 9; k++) sum += (10 - k) * +core[k];
+  const c = (11 - (sum % 11)) % 11;
+  return core + (c === 10 ? 'X' : String(c));
+}
+function imageWorks(url) {
+  return new Promise(res => {
+    if (!url) return res(false);
+    const im = new Image(); const t = setTimeout(() => res(false), 8000);
+    im.onload = () => { clearTimeout(t); res(im.naturalWidth > 40 && im.naturalHeight > 60); };
+    im.onerror = () => { clearTimeout(t); res(false); };
+    im.src = url;
+  });
+}
+async function coverCandidates({ title, author, isbn }) {
+  const out = [];
+  const gb = u => fetch(u).then(r => r.ok ? r.json() : {}).catch(() => ({})).then(j => (j.items || []).map(v => v.volumeInfo?.imageLinks?.thumbnail).filter(Boolean).map(t => t.replace('http:', 'https:').replace('&edge=curl', '') + '&fife=w800'));
+  if (isbn) {
+    out.push(`https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg?default=false`);
+    out.push(...await gb(`https://www.googleapis.com/books/v1/volumes?q=isbn:${isbn}&maxResults=2`));
+  }
+  const lastName = String(author || '').split(/[ ,]+/).filter(Boolean).pop() || '';
+  out.push(...await gb(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(`intitle:"${title}"` + (lastName ? ` inauthor:${lastName}` : ''))}&maxResults=4`));
+  const ol = await fetch(`https://openlibrary.org/search.json?title=${encodeURIComponent(title)}${author ? '&author=' + encodeURIComponent(author) : ''}&limit=5&fields=cover_i`).then(r => r.ok ? r.json() : {}).catch(() => ({}));
+  out.push(...(ol.docs || []).filter(d => d.cover_i).map(d => `https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg`));
+  out.push(...await gb(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(title + ' ' + (author || ''))}&maxResults=4`));
+  const i10 = isbn10(isbn);
+  if (i10) out.push(`https://images-na.ssl-images-amazon.com/images/P/${i10}.01.LZZZZZZZ.jpg`);
+  return [...new Set(out)];
+}
+async function findCover(book) {
+  for (const u of await coverCandidates(book)) if (await imageWorks(u)) return u;
+  return '';
+}
+// Look for covers of books that have none, a few at a time, in the background.
+let coverHunt = false;
+async function fillMissingCovers() {
+  if (coverHunt || !navigator.onLine) return; coverHunt = true;
+  const miss = ls.get('coverMiss', {}), week = 7 * 864e5;
+  const todo = allBooks().filter(b => !b.cover && !(miss[b.id] > Date.now() - week)).slice(0, 8);
+  for (const b of todo) {
+    const url = await findCover(b);
+    if (url) { const local = store.get(b.id) || {}; delete local.id; store.put('book', { ...local, cover: url }, b.id); }
+    else miss[b.id] = Date.now();
+  }
+  ls.set('coverMiss', miss); coverHunt = false;
+  if (todo.length && view === 'books') renderBooks();
+}
+
 async function searchBooks(q) {
   const norm = v => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, ' ').trim();
   const gb = fetch(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=12&printType=books`)
     .then(r => r.ok ? r.json() : { items: [] }).catch(() => ({ items: [] }))
     .then(j => (j.items || []).map(v => {
       const i = v.volumeInfo || {}, img = i.imageLinks || {};
-      return { src: 'gb', key: v.id, title: i.title + (i.subtitle && i.title.length < 30 ? ': ' + i.subtitle : ''), author: (i.authors || []).join(', '), year: (i.publishedDate || '').slice(0, 4),
+      const ids = i.industryIdentifiers || [];
+      return { src: 'gb', key: v.id, isbn: (ids.find(x => x.type === 'ISBN_13') || ids[0] || {}).identifier || '', title: i.title + (i.subtitle && i.title.length < 30 ? ': ' + i.subtitle : ''), author: (i.authors || []).join(', '), year: (i.publishedDate || '').slice(0, 4),
         thumb: (img.thumbnail || img.smallThumbnail || '').replace('http:', 'https:').replace('&edge=curl', ''),
         cover: (img.thumbnail || '').replace('http:', 'https:').replace('&edge=curl', '')+ (img.thumbnail ? '&fife=w800' : '') };
     }));
-  const ol = fetch(`https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=12&fields=key,title,author_name,first_publish_year,cover_i`)
+  const ol = fetch(`https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=12&fields=key,title,author_name,first_publish_year,cover_i,isbn`)
     .then(r => r.ok ? r.json() : { docs: [] }).catch(() => ({ docs: [] }))
-    .then(j => (j.docs || []).map(d => ({ src: 'ol', key: d.key, title: d.title, author: (d.author_name || []).slice(0, 2).join(', '), year: d.first_publish_year ? String(d.first_publish_year) : '',
+    .then(j => (j.docs || []).map(d => ({ src: 'ol', key: d.key, isbn: (d.isbn || [])[0] || '', title: d.title, author: (d.author_name || []).slice(0, 2).join(', '), year: d.first_publish_year ? String(d.first_publish_year) : '',
       thumb: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg` : '', cover: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg` : '' })));
   const [g, o] = await Promise.all([gb, ol]);
   // Merge both sources. Same title and author count as one book; keep the one with a cover and the earliest year.
@@ -542,14 +585,25 @@ function bookSheet() {
         $('#toManual', root).onclick = () => { setMode('manual'); $('#bT', root).value = q; };
         return;
       }
-      ul.innerHTML = items.map((b, i) => `<li><button type="button" data-i="${i}">${b.thumb ? `<img src="${esc(b.thumb)}" alt="" loading="lazy">` : '<span class="noimg">No cover</span>'}<span><b>${esc(b.title)}</b><br><small>${esc(b.author || 'Unknown author')}${b.year ? ' · ' + esc(b.year) : ''}</small></span></button></li>`).join('')
+      ul.innerHTML = items.map((b, i) => `<li class="res"><button type="button" data-i="${i}">${b.thumb ? `<img src="${esc(b.thumb)}" alt="" loading="lazy">` : '<span class="noimg">Finding cover…</span>'}<span><b>${esc(b.title)}</b><br><small>${esc(b.author || 'Unknown author')}${b.year ? ' · ' + esc(b.year) : ''}</small></span></button>
+        <label class="own-cover">Use my own cover photo<input type="file" accept="image/*" data-i="${i}" hidden></label></li>`).join('')
         + `<li class="muted">Not here? <button type="button" class="linkish" id="toManual">Add it by hand</button></li>`;
       $('#toManual', root).onclick = () => { setMode('manual'); $('#bT', root).value = q; };
-      $$('#bRes button[data-i]', root).forEach(btn => btn.onclick = () => {
-        const b = items[btn.dataset.i];
+      const add = (b, cover) => {
         const id = (b.src === 'gb' ? 'gb-' : 'ol-') + String(b.key).replace(/[^A-Za-z0-9_-]/g, '');
-        store.put('book', { title: b.title, author: b.author, year: b.year, cover: b.cover || b.thumb, shelf: $('#bShelf', root).value, added_at: nowISO() }, id);
+        store.put('book', { title: b.title, author: b.author, year: b.year, isbn: b.isbn, cover: cover || b.cover || b.thumb || '', shelf: $('#bShelf', root).value, added_at: nowISO() }, id);
         sheet.close(); toast(`Added “${b.title}”`); render();
+        if (!cover && !b.cover && !b.thumb) fillMissingCovers();
+      };
+      $$('#bRes button[data-i]', root).forEach(btn => btn.onclick = () => add(items[btn.dataset.i]));
+      $$('#bRes input[type=file]', root).forEach(inp => inp.onchange = async e => { const f = e.target.files[0]; if (f) add(items[inp.dataset.i], await photoToDataURL(f)); });
+      // Look up covers for results that came back without one.
+      items.forEach(async (b, i) => {
+        if (b.thumb) return;
+        const url = await findCover(b);
+        const slot = $(`#bRes button[data-i="${i}"] .noimg`, root); if (!slot) return;
+        if (url) { b.cover = b.thumb = url; slot.outerHTML = `<img src="${esc(url)}" alt="">`; }
+        else slot.textContent = 'No cover';
       });
     };
   });
@@ -625,6 +679,7 @@ function renderBooks() {
   $('#booksGrid').innerHTML = bs.map(b => `<button class="bk" data-id="${esc(b.id)}">${coverHTML(b)}<b>${esc(b.title)}</b><small>${esc(b.author || '')}</small>${b.id === cur ? '<br><span class="cur">current book</span>' : ''}</button>`).join('')
     || `<p class="sub" style="grid-column:1/-1">No books on this shelf.</p>`;
   $('#grNote').textContent = grNote();
+  setTimeout(fillMissingCovers, 400);
   hydrateCovers($('#booksGrid'));
 }
 function renderBook(id) {
