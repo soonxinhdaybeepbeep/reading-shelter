@@ -40,7 +40,7 @@ The widget shows a different saved word or quote each hour. Tapping it opens the
 - **Dictionary**: suggestions as you type (Datamuse), Vietnamese meanings grouped by part of speech (Google Translate), UK and US IPA (Free Dictionary API). Pick a book and tap **Save word**. The last book you used is remembered.
 - **Quotes**: tap **Add quote**, then **Take photo**. The text is read on your phone (Tesseract). Trim it to the part you want and save. The first photo downloads about 10 MB of reading data; later ones are faster.
 - **Today**: a set of cards each day, mixed words and quotes. Words with fewer showings and newer saves come up more often. Tap the blurred line to see the meaning.
-- **Books**: your Goodreads shelves. Tap a book to see its words and quotes, set it as your current book, or replace its cover with your own photo.
+- **Books**: your Goodreads shelves. They start from your Goodreads library export. Every 6 hours the sync job tries to read your shelves from goodreads.com and fetches covers for new books. If Goodreads blocks that, export your library again (Goodreads > My Books > Import and export > Export Library) and tap **Import Goodreads CSV** on the Books screen. You can also add any book by hand with **Add book**. Tap a book to see its words and quotes, set it as your current book, or replace its cover with your own photo.
 - **Old data**: Settings > Your data > Import accepts the old `vocab.json`.
 
 ## Files

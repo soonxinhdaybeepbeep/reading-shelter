@@ -129,22 +129,72 @@ const sync = {
 };
 
 // ---------- books ----------
-let grBooks = [];
+let grBooks = [], grMeta = {};
 async function loadGoodreads() {
   try {
     const r = await fetch('data/books.json', { cache: 'no-cache' });
-    const j = await r.json();
-    grBooks = j.books || [];
-    ls.set('grBooks', j);
-  } catch { const j = ls.get('grBooks', { books: [] }); grBooks = j.books || []; }
-  const j = ls.get('grBooks', {});
-  $('#grNote').textContent = j.updated ? `Goodreads shelves updated ${new Date(j.updated).toLocaleString()}. They refresh every few hours.` : 'Goodreads shelves will appear here after the first sync runs.';
+    grMeta = await r.json();
+    ls.set('grBooks', grMeta);
+  } catch { grMeta = ls.get('grBooks', { books: [] }); }
+  grBooks = grMeta.books || [];
 }
+const fmtDate = d => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+function grNote() {
+  const csv = store.get('grcsv'), live = grMeta.live_at;
+  const parts = [];
+  if (live) parts.push(`Goodreads last read automatically on ${fmtDate(live)}.`);
+  const csvAt = [csv?.imported_at, grMeta.csv_at].filter(Boolean).sort().pop();
+  if (csvAt) parts.push(`Last Goodreads export imported on ${fmtDate(csvAt)}.`);
+  if (!live) parts.push('To add new Goodreads books, export your library again and tap Import Goodreads CSV.');
+  return parts.join(' ');
+}
+// Goodreads books come from books.json (sync job) or an in-app CSV import, whichever is newer.
+// Books added or edited in the app sit on top of both.
 function allBooks() {
   const map = new Map();
-  for (const b of grBooks) map.set(b.id, { ...b, source: 'goodreads' });
-  for (const b of store.list('book')) map.set(b.id, { ...(map.get(b.id) || {}), ...b });
-  return [...map.values()].filter(b => !b.hidden);
+  const csv = store.get('grcsv');
+  const fileAt = grMeta.live_at || grMeta.csv_at || '';
+  const covers = new Map(grBooks.map(b => [b.id, b.cover]));
+  const base = csv && csv.imported_at > fileAt ? csv.books.map(b => ({ ...b, cover: covers.get(b.id) || b.cover })) : grBooks;
+  for (const b of base) map.set(b.id, { ...b, source: 'goodreads' });
+  for (const b of store.list('book')) {
+    const merged = { ...(map.get(b.id) || {}) };
+    for (const [k, v] of Object.entries(b)) if (v !== undefined && v !== null && v !== '') merged[k] = v;
+    map.set(b.id, merged);
+  }
+  return [...map.values()].filter(b => !b.hidden && b.title);
+}
+function parseCSV(text) {
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; }
+    else f += c;
+  }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  const head = rows.shift() || [];
+  return rows.filter(r => r.length > 1).map(r => Object.fromEntries(head.map((h, i) => [h.replace(/^\ufeff/, '').trim(), (r[i] || '').trim()])));
+}
+function importGoodreadsCSV(text) {
+  const clean = v => String(v || '').replace(/^=?"?|"$/g, '').trim();
+  const rows = parseCSV(text);
+  if (!rows.length || !('Book Id' in rows[0])) { toast('That is not a Goodreads library export'); return; }
+  const books = rows.filter(r => clean(r['Book Id'])).map(r => {
+    const isbn = clean(r['ISBN13']) || clean(r['ISBN']);
+    return {
+      id: 'gr-' + clean(r['Book Id']), gr_id: clean(r['Book Id']), title: clean(r['Title']).replace(/\s*\([^()]*#\d[^()]*\)$/, ''),
+      author: clean(r['Author']), isbn, shelf: clean(r['Exclusive Shelf']) || 'to-read', rating: clean(r['My Rating']),
+      read_at: clean(r['Date Read']).replace(/\//g, '-'), added_at: clean(r['Date Added']).replace(/\//g, '-'),
+      cover: isbn ? `https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg` : '',
+    };
+  });
+  store.put('grcsv', { imported_at: nowISO(), books }, 'grcsv');
+  const by = s => books.filter(b => b.shelf === s).length;
+  toast(`Imported ${books.length} books: ${by('currently-reading')} reading, ${by('to-read')} want to read, ${by('read')} read`);
+  render();
 }
 const bookById = id => allBooks().find(b => b.id === id) || null;
 function bookOptions(sel, withAll) {
@@ -370,7 +420,17 @@ function bookSheet() {
     <p class="sub" style="color:var(--muted)">Books on your Goodreads shelves appear on their own. Add one here if it isn't on Goodreads.</p>
     <form id="bSearch" class="row"><input id="bQ" placeholder="Title or author" style="flex:1 1 200px" required><button class="btn">Search</button></form>
     <ul class="results" id="bRes"></ul>
+    <details style="margin-top:.8rem"><summary>Not in the results? Add it by hand</summary>
+      <label>Title<input id="bT"></label><label>Author<input id="bA"></label>
+      <div class="row"><button class="btn ghost" id="bManual" type="button">Add this book</button></div>
+      <p class="sub" style="color:var(--muted)">Add a cover photo afterwards from the book's page.</p></details>
     <label>Shelf<select id="bShelf"><option value="currently-reading">Reading</option><option value="to-read">Want to read</option><option value="read">Read</option></select></label>`, root => {
+    $('#bManual', root).onclick = () => {
+      const title = $('#bT', root).value.trim(); if (!title) { toast('Type a title'); return; }
+      const id = 'my-' + slug(title) + '-' + Date.now().toString(36);
+      store.put('book', { title, author: $('#bA', root).value.trim(), shelf: $('#bShelf', root).value, added_at: nowISO() }, id);
+      sheet.close(); location.hash = 'book/' + encodeURIComponent(id);
+    };
     $('#bSearch', root).onsubmit = async ev => {
       ev.preventDefault(); const q = $('#bQ', root).value.trim();
       $('#bRes', root).innerHTML = '<li>Searching…</li>';
@@ -458,6 +518,7 @@ function renderBooks() {
   const bs = allBooks().filter(b => (b.shelf || 'currently-reading') === shelf).sort((a, b) => (b.read_at || b.added_at || '').localeCompare(a.read_at || a.added_at || ''));
   $('#booksGrid').innerHTML = bs.map(b => `<button class="bk" data-id="${esc(b.id)}">${coverHTML(b)}<b>${esc(b.title)}</b><small>${esc(b.author || '')}</small>${b.id === cur ? '<br><span class="cur">current book</span>' : ''}</button>`).join('')
     || `<p class="sub">No books on this shelf.</p>`;
+  $('#grNote').textContent = grNote();
   hydrateCovers($('#booksGrid'));
 }
 function renderBook(id) {
@@ -547,6 +608,7 @@ window.addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
   $('#quotesList').addEventListener('click', e => { const i = e.target.closest('[data-id]'); if (i) quoteSheet(store.get(i.dataset.id)); });
   $('#addQuote').onclick = () => quoteSheet();
   $('#addBook').onclick = () => bookSheet();
+  $('#grCsv').onchange = async e => { const f = e.target.files[0]; if (f) importGoodreadsCSV(await f.text()); e.target.value = ''; };
   $('#shelfSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; shelf = b.dataset.shelf; ls.set('shelf', shelf); renderBooks(); });
   $('#booksGrid').addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) location.hash = 'book/' + encodeURIComponent(b.dataset.id); });
 

@@ -202,3 +202,4 @@ textarea{margin:.8rem 0 .5rem;resize:vertical}
 .toast{position:fixed;left:50%;bottom:calc(100px + var(--safe-b));transform:translate(-50%,20px);background:var(--ink);color:#fff;padding:.6rem 1.1rem;border-radius:999px;opacity:0;pointer-events:none;transition:.2s;z-index:20;max-width:90vw;text-align:center}
 .toast.on{opacity:1;transform:translate(-50%,0)}
 @media (min-width:761px){.toast{bottom:30px}}
+.gr-bar{display:flex;gap:.8rem;align-items:center;justify-content:space-between;flex-wrap:wrap}.gr-bar .sub{flex:1 1 260px}
