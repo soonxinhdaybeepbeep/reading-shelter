@@ -809,7 +809,13 @@ window.addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
 }
 
 // ---------- start ----------
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  // When a new version is deployed, the new service worker takes over and the page reloads once.
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloaded) { reloaded = true; location.reload(); } });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update(); document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update(); }); });
+}
 await loadGoodreads();
 render();
 sync.init();
