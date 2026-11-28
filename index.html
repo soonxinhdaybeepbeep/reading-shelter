@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;700&family=Patrick+Hand&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;700&family=Playfair+Display:wght@700;900&family=Patrick+Hand&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -55,10 +55,7 @@
 <main>
   <!-- TODAY -->
   <section class="view" id="v-today">
-    <div class="today-head">
-      <h1 class="scrawl" id="todayTitle">Today's pages</h1>
-      <p class="sub" id="todayMeta"></p>
-    </div>
+    <div class="poster tall" data-title="Today's|pages" data-seed="today"></div>
     <div class="deck" id="deck" tabindex="0" aria-label="Today's cards"></div>
     <div class="deck-ctrl">
       <button class="btn ghost" id="prevCard" aria-label="Previous card">Back</button>
@@ -72,6 +69,7 @@
 
   <!-- DICTIONARY -->
   <section class="view" id="v-dictionary">
+    <div class="poster short" data-title="Look it|up" data-seed="dict"></div>
     <form class="search" id="dictForm" autocomplete="off">
       <svg><use href="#i-dict"/></svg>
       <input id="dictInput" type="search" inputmode="search" enterkeyhint="search" placeholder="Search an English word" aria-label="Search an English word" autocapitalize="off" spellcheck="false">
@@ -84,8 +82,9 @@
 
   <!-- WORDS -->
   <section class="view" id="v-words">
+    <div class="poster" data-title="My|words" data-seed="words"></div>
     <div class="list-head">
-      <h1 class="scrawl">My words</h1>
+
       <select id="wordsBook" aria-label="Filter by book"></select>
     </div>
     <input id="wordsFilter" class="filter" type="search" placeholder="Filter saved words" aria-label="Filter saved words">
@@ -94,8 +93,9 @@
 
   <!-- QUOTES -->
   <section class="view" id="v-quotes">
+    <div class="poster" data-title="Quotes" data-seed="quotes"></div>
     <div class="list-head">
-      <h1 class="scrawl">Quotes</h1>
+
       <button class="btn" id="addQuote"><svg><use href="#i-plus"/></svg> Add quote</button>
     </div>
     <select id="quotesBook" aria-label="Filter by book" class="filter"></select>
@@ -104,8 +104,9 @@
 
   <!-- BOOKS -->
   <section class="view" id="v-books">
+    <div class="poster" data-title="My|shelf" data-seed="books"></div>
     <div class="list-head">
-      <h1 class="scrawl">Books</h1>
+
       <button class="btn" id="addBook"><svg><use href="#i-plus"/></svg> Add book</button>
     </div>
     <div class="seg" id="shelfSeg" role="tablist">
@@ -123,7 +124,7 @@
 
   <!-- SETTINGS -->
   <section class="view" id="v-settings">
-    <h1 class="scrawl">Settings</h1>
+    <div class="poster" data-title="Settings" data-seed="settings"></div>
 
     <div class="panel torn-box">
       <h2>Sync between devices</h2>

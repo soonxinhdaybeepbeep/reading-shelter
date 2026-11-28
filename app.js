@@ -205,43 +205,97 @@ function bookOptions(sel, withAll) {
 
 // ---------- covers: halftone cutouts ----------
 const htCache = new Map();
-function halftone(src) {
-  if (htCache.has(src)) return htCache.get(src);
+// Black-and-white halftone of part of a cover, for the collage pieces. crop = [x, y, w, h] as fractions.
+function halftone(src, crop = [0, 0, 1, 1]) {
+  const key = src + crop.join();
+  if (htCache.has(key)) return htCache.get(key);
   const p = new Promise((res, rej) => {
     const img = new Image(); img.crossOrigin = 'anonymous';
     img.onload = () => {
       try {
-        const W = 300, H = Math.round(W * img.naturalHeight / img.naturalWidth);
+        const sx = crop[0] * img.naturalWidth, sy = crop[1] * img.naturalHeight, sw = crop[2] * img.naturalWidth, sh = crop[3] * img.naturalHeight;
+        const W = 320, H = Math.round(W * sh / sw);
         const c = document.createElement('canvas'); c.width = W; c.height = H;
         const x = c.getContext('2d', { willReadFrequently: true });
-        x.drawImage(img, 0, 0, W, H);
+        x.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
         const d = x.getImageData(0, 0, W, H).data;
         x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.fillStyle = '#111';
         const step = 4;
         for (let y = 0; y < H; y += step) for (let xx = 0; xx < W; xx += step) {
-          const i = (Math.floor(y) * W + Math.floor(xx)) * 4;
+          const i = (y * W + xx) * 4;
           let g = (d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11) / 255;
-          g = Math.min(1, Math.max(0, (Math.pow(g, .65) - .5) * 1.45 + .58));
-          const rad = (1 - g) * step * .62;
-          if (rad > .25) { x.beginPath(); x.arc(xx + step / 2, y + step / 2, rad, 0, 6.2832); x.fill(); }
+          g = Math.min(1, Math.max(0, (g - .5) * 2.1 + .52));
+          const rad = (1 - g) * step * .66;
+          if (rad > .3) { x.beginPath(); x.arc(xx + step / 2, y + step / 2, rad, 0, 6.2832); x.fill(); }
         }
         res(c.toDataURL('image/png'));
       } catch (e) { rej(e); }
     };
     img.onerror = rej; img.src = src;
   });
-  htCache.set(src, p); return p;
+  htCache.set(key, p); return p;
 }
-function coverHTML(book, seed) {
-  const t = tearStyle('cv' + (seed || book?.id || 'x'), 6);
-  if (!book?.cover) return `<div class="cut-wrap" style="${t}"><div class="ph"><span>${esc(book?.title || 'Untitled')}</span></div></div>`;
-  return `<div class="cut-wrap" style="${t}"><img class="ht" data-src="${esc(book.cover)}" alt="Cover of ${esc(book.title)}" loading="lazy"></div>`;
+// Book lists show the real cover, untouched.
+function coverHTML(book) {
+  if (!book?.cover) return `<div class="cover ph"><span>${esc(book?.title || 'Untitled')}</span></div>`;
+  return `<div class="cover"><img class="real" src="${esc(book.cover)}" alt="Cover of ${esc(book.title)}" loading="lazy"></div>`;
 }
 function hydrateCovers(root = document) {
-  for (const img of $$('img.ht:not([src])', root)) {
-    const src = img.dataset.src;
-    halftone(src).then(u => { img.src = u; }).catch(() => { img.classList.add('css-ht'); img.src = src; });
+  for (const img of $$('img.real:not([data-ok])', root)) {
+    img.dataset.ok = 1;
+    img.addEventListener('error', () => { const c = img.parentNode; c.classList.add('ph'); c.innerHTML = `<span>${esc(img.alt.replace('Cover of ', ''))}</span>`; }, { once: true });
   }
+  for (const img of $$('img.ht:not([src])', root)) {
+    const crop = (img.dataset.crop || '0,0,1,1').split(',').map(Number);
+    halftone(img.dataset.src, crop).then(u => { img.src = u; }).catch(() => { const pc = img.closest('.piece'); if (pc) pc.hidden = true; });
+  }
+}
+
+// ---------- collage posters, cut from the covers of books you've read ----------
+function cutShape(r) {
+  // Irregular scissor-cut outline, as polygon percentages.
+  const pts = [], n = 11;
+  for (let i = 0; i < n; i++) {
+    const t = i / n, side = Math.floor(t * 4), f = (t * 4) % 1, j = 2 + r() * 13;
+    const [x, y] = side === 0 ? [f * 100, j] : side === 1 ? [100 - j, f * 100] : side === 2 ? [100 - f * 100, 100 - j] : [j, 100 - f * 100];
+    pts.push(`${x.toFixed(1)}% ${y.toFixed(1)}%`);
+  }
+  return `polygon(${pts.join(',')})`;
+}
+function collageSources() {
+  const withCover = allBooks().filter(b => b.cover);
+  const read = withCover.filter(b => b.shelf === 'read');
+  return read.length >= 3 ? read : withCover;
+}
+const SLOTS = [[54, -4, 34], [76, 30, 30], [2, 44, 28], [40, 52, 30], [80, -8, 22], [24, 2, 22]];
+function posterHTML(titleLines, seed, kind) {
+  const r = rng('poster' + seed + new Date().toDateString());
+  const books = collageSources().map(b => [r(), b]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+  const n = kind === 'tall' ? 5 : kind === 'short' ? 3 : 4;
+  const pieces = [];
+  for (let i = 0; i < n && books.length; i++) {
+    const b = books[i % books.length];
+    const [l, t, w] = SLOTS[i];
+    const cw = .4 + r() * .35, ch = .3 + r() * .3;
+    const crop = [r() * (1 - cw), r() * (1 - ch), cw, ch].map(v => v.toFixed(3)).join();
+    const shape = cutShape(r);
+    pieces.push(`<div class="piece" style="left:${(l + r() * 6 - 3).toFixed(1)}%;top:${(t + r() * 10 - 5).toFixed(1)}%;width:${(w + r() * 6).toFixed(1)}%;transform:rotate(${(r() * 24 - 12).toFixed(1)}deg)">
+      <div class="scrap" style="clip-path:${shape}"><img class="ht" data-src="${esc(b.cover)}" data-crop="${crop}" alt="" style="clip-path:${shape}"></div></div>`);
+  }
+  const words = store.list('word');
+  const sticker = words.length ? words[Math.floor(r() * words.length)].word : ['read', 'shh', 'page 1', 'dog-eared'][Math.floor(r() * 4)];
+  const strips = titleLines.map((line, i) => `<span class="strip" style="${tearStyle(seed + line, 5)};transform:rotate(${(r() * 6 - 3).toFixed(1)}deg);margin-left:${(i * (8 + r() * 10)).toFixed(0)}px">${esc(line)}</span>`).join('');
+  return `<div class="pieces" aria-hidden="true">${pieces.join('')}</div>
+    <h1 class="strips">${strips}</h1>
+    <span class="sticker" style="transform:rotate(${(r() * 20 - 10).toFixed(0)}deg)" aria-hidden="true">*${esc(sticker)}*</span>
+    ${kind === 'tall' ? `<p class="poster-date">${esc(new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }))}</p>` : ''}
+    <div class="poster-bc" aria-hidden="true">${barcode(seed)}</div>`;
+}
+function renderPoster(view) {
+  const el = $(`#v-${view} .poster`); if (!el) return;
+  const kind = el.classList.contains('tall') ? 'tall' : el.classList.contains('short') ? 'short' : '';
+  el.innerHTML = posterHTML(el.dataset.title.split('|'), el.dataset.seed, kind);
+  hydrateCovers(el);
 }
 
 // ---------- dictionary ----------
@@ -415,36 +469,85 @@ function wordSheet(w) {
   });
 }
 
+async function searchBooks(q) {
+  const norm = v => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, ' ').trim();
+  const gb = fetch(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=12&printType=books`)
+    .then(r => r.ok ? r.json() : { items: [] }).catch(() => ({ items: [] }))
+    .then(j => (j.items || []).map(v => {
+      const i = v.volumeInfo || {}, img = i.imageLinks || {};
+      return { src: 'gb', key: v.id, title: i.title + (i.subtitle && i.title.length < 30 ? ': ' + i.subtitle : ''), author: (i.authors || []).join(', '), year: (i.publishedDate || '').slice(0, 4),
+        thumb: (img.thumbnail || img.smallThumbnail || '').replace('http:', 'https:').replace('&edge=curl', ''),
+        cover: (img.thumbnail || '').replace('http:', 'https:').replace('&edge=curl', '')+ (img.thumbnail ? '&fife=w800' : '') };
+    }));
+  const ol = fetch(`https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=12&fields=key,title,author_name,first_publish_year,cover_i`)
+    .then(r => r.ok ? r.json() : { docs: [] }).catch(() => ({ docs: [] }))
+    .then(j => (j.docs || []).map(d => ({ src: 'ol', key: d.key, title: d.title, author: (d.author_name || []).slice(0, 2).join(', '), year: d.first_publish_year ? String(d.first_publish_year) : '',
+      thumb: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg` : '', cover: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg` : '' })));
+  const [g, o] = await Promise.all([gb, ol]);
+  // Merge both sources. Same title and author count as one book; keep the one with a cover and the earliest year.
+  const map = new Map();
+  for (const r of [...g, ...o]) {
+    if (!r.title) continue;
+    const k = norm(r.title) + '|' + norm(r.author).split(' ').slice(-1)[0];
+    const prev = map.get(k);
+    if (!prev) { map.set(k, r); continue; }
+    if (!prev.cover && r.cover) { prev.cover = r.cover; prev.thumb = r.thumb; }
+    if (r.year && (!prev.year || r.year < prev.year)) prev.year = r.year;
+  }
+  const qn = norm(q);
+  return [...map.values()].sort((x, y) => (norm(y.title).includes(qn) - norm(x.title).includes(qn)) || (!!y.cover - !!x.cover)).slice(0, 15);
+}
+async function photoToDataURL(file, maxW = 600) {
+  const bmp = await createImageBitmap(file), sc = Math.min(1, maxW / bmp.width), c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', .82);
+}
 function bookSheet() {
+  const shelfSel = id => `<select id="${id}"><option value="currently-reading">Reading</option><option value="to-read">Want to read</option><option value="read">Read</option></select>`;
   openSheet(`<div class="hd"><h2>Add a book</h2><button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
-    <p class="sub" style="color:var(--muted)">Books on your Goodreads shelves appear on their own. Add one here if it isn't on Goodreads.</p>
-    <form id="bSearch" class="row"><input id="bQ" placeholder="Title or author" style="flex:1 1 200px" required><button class="btn">Search</button></form>
-    <ul class="results" id="bRes"></ul>
-    <details style="margin-top:.8rem"><summary>Not in the results? Add it by hand</summary>
-      <label>Title<input id="bT"></label><label>Author<input id="bA"></label>
-      <div class="row"><button class="btn ghost" id="bManual" type="button">Add this book</button></div>
-      <p class="sub" style="color:var(--muted)">Add a cover photo afterwards from the book's page.</p></details>
-    <label>Shelf<select id="bShelf"><option value="currently-reading">Reading</option><option value="to-read">Want to read</option><option value="read">Read</option></select></label>`, root => {
-    $('#bManual', root).onclick = () => {
-      const title = $('#bT', root).value.trim(); if (!title) { toast('Type a title'); return; }
-      const id = 'my-' + slug(title) + '-' + Date.now().toString(36);
-      store.put('book', { title, author: $('#bA', root).value.trim(), shelf: $('#bShelf', root).value, added_at: nowISO() }, id);
-      sheet.close(); location.hash = 'book/' + encodeURIComponent(id);
+    <div class="seg" role="tablist"><button type="button" data-mode="search" aria-selected="true">Search</button><button type="button" data-mode="manual" aria-selected="false">Add by hand</button></div>
+    <div id="mSearch">
+      <form id="bSearch" class="row"><input id="bQ" placeholder="Title or author, English or Vietnamese" style="flex:1 1 200px" required><button class="btn">Search</button></form>
+      <label>Shelf ${shelfSel('bShelf')}</label>
+      <ul class="results" id="bRes"></ul>
+    </div>
+    <form id="mManual" hidden>
+      <label>Title<input id="bT" required></label>
+      <label>Author<input id="bA"></label>
+      <label>Year published<input id="bY" inputmode="numeric" maxlength="4"></label>
+      <label>Shelf ${shelfSel('bShelfM')}</label>
+      <div class="row"><label class="btn ghost file-btn"><svg><use href="#i-cam"/></svg> Cover photo<input type="file" accept="image/*" id="bC" hidden></label><img id="bCPrev" class="cover-prev" hidden alt="Cover preview"></div>
+      <div class="row"><button class="btn" type="submit">Add this book</button></div>
+    </form>`, root => {
+    const setMode = m => { $$('.seg button', root).forEach(b => b.setAttribute('aria-selected', b.dataset.mode === m)); $('#mSearch', root).hidden = m !== 'search'; $('#mManual', root).hidden = m !== 'manual'; };
+    $$('.seg button', root).forEach(b => b.onclick = () => setMode(b.dataset.mode));
+    let coverData = '';
+    $('#bC', root).onchange = async e => { const f = e.target.files[0]; if (!f) return; coverData = await photoToDataURL(f); const im = $('#bCPrev', root); im.src = coverData; im.hidden = false; };
+    $('#mManual', root).onsubmit = ev => {
+      ev.preventDefault();
+      const title = $('#bT', root).value.trim(); if (!title) return;
+      const id = 'my-' + slug(title).slice(0, 40) + '-' + Date.now().toString(36);
+      store.put('book', { title, author: $('#bA', root).value.trim(), year: $('#bY', root).value.trim(), cover: coverData, shelf: $('#bShelfM', root).value, added_at: nowISO() }, id);
+      sheet.close(); toast('Book added'); location.hash = 'book/' + encodeURIComponent(id);
     };
     $('#bSearch', root).onsubmit = async ev => {
-      ev.preventDefault(); const q = $('#bQ', root).value.trim();
-      $('#bRes', root).innerHTML = '<li>Searching…</li>';
-      try {
-        const j = await fetch(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=8&printType=books`).then(r => r.json());
-        const items = (j.items || []).map(v => ({ gid: v.id, title: v.volumeInfo.title, author: (v.volumeInfo.authors || []).join(', '), cover: (v.volumeInfo.imageLinks?.thumbnail || '').replace('http:', 'https:').replace('&edge=curl', '') }));
-        $('#bRes', root).innerHTML = items.map((b, i) => `<li><button data-i="${i}">${b.cover ? `<img src="${esc(b.cover)}" alt="">` : '<img alt="">'}<span><b>${esc(b.title)}</b><br><small>${esc(b.author)}</small></span></button></li>`).join('') || '<li>No books found.</li>';
-        $$('#bRes button', root).forEach(btn => btn.onclick = () => {
-          const b = items[btn.dataset.i];
-          const id = 'gb-' + b.gid;
-          store.put('book', { title: b.title, author: b.author, cover: b.cover, shelf: $('#bShelf', root).value, added_at: nowISO() }, id);
-          sheet.close(); toast('Book added'); render();
-        });
-      } catch { $('#bRes', root).innerHTML = '<li>Search failed. Are you online?</li>'; }
+      ev.preventDefault(); const q = $('#bQ', root).value.trim(); if (!q) return;
+      const ul = $('#bRes', root); ul.innerHTML = '<li class="muted">Searching Google Books and Open Library…</li>';
+      const items = await searchBooks(q);
+      if (!items.length) {
+        ul.innerHTML = `<li class="muted">No books found${navigator.onLine ? '' : ' (you are offline)'}. Try fewer words, or <button type="button" class="linkish" id="toManual">add it by hand</button>.</li>`;
+        $('#toManual', root).onclick = () => { setMode('manual'); $('#bT', root).value = q; };
+        return;
+      }
+      ul.innerHTML = items.map((b, i) => `<li><button type="button" data-i="${i}">${b.thumb ? `<img src="${esc(b.thumb)}" alt="" loading="lazy">` : '<span class="noimg">No cover</span>'}<span><b>${esc(b.title)}</b><br><small>${esc(b.author || 'Unknown author')}${b.year ? ' · ' + esc(b.year) : ''}</small></span></button></li>`).join('')
+        + `<li class="muted">Not here? <button type="button" class="linkish" id="toManual">Add it by hand</button></li>`;
+      $('#toManual', root).onclick = () => { setMode('manual'); $('#bT', root).value = q; };
+      $$('#bRes button[data-i]', root).forEach(btn => btn.onclick = () => {
+        const b = items[btn.dataset.i];
+        const id = (b.src === 'gb' ? 'gb-' : 'ol-') + String(b.key).replace(/[^A-Za-z0-9_-]/g, '');
+        store.put('book', { title: b.title, author: b.author, year: b.year, cover: b.cover || b.thumb, shelf: $('#bShelf', root).value, added_at: nowISO() }, id);
+        sheet.close(); toast(`Added “${b.title}”`); render();
+      });
     };
   });
 }
@@ -468,8 +571,6 @@ function buildDeck(force) {
 }
 function renderToday(force) {
   const ids = buildDeck(force), deck = $('#deck');
-  const d = new Date();
-  $('#todayMeta').textContent = d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
   if (!ids.length) {
     deck.innerHTML = `<div class="empty card" style="${tearStyle('empty')}"><div></div><div class="body"><h2>Nothing to review yet</h2><p>Look up a word in the Dictionary and save it, or add a quote with your camera. They will come back here at random, a few each day.</p><div class="row" style="justify-content:center"><a class="btn" href="#dictionary">Look up a word</a><a class="btn ghost" href="#quotes">Add a quote</a></div></div><div></div></div>`;
     $('#deckCount').textContent = ''; $('.deck-ctrl').hidden = true; return;
@@ -477,13 +578,15 @@ function renderToday(force) {
   $('.deck-ctrl').hidden = false;
   deck.innerHTML = ids.map((id, n) => {
     const it = store.get(id), isW = store.items[id].kind === 'word', b = bookById(it.book);
-    const src = b ? `<div class="src"><div class="mini" style="width:46px">${coverHTML(b, id)}</div><div><b>${esc(b.title)}</b><small>${esc(b.author || '')}</small></div></div>` : `<div class="src"><div><b>No book</b></div></div>`;
+    const src = b ? `<div class="src"><div><b>${esc(b.title)}</b><small>${esc(b.author || '')}</small></div></div>` : `<div class="src"><div><b>No book</b></div></div>`;
+    const sh = cutShape(rng('cut' + id));
+    const cut = b?.cover ? `<div class="piece in-card"><div class="scrap" style="clip-path:${sh}"><img class="ht" data-src="${esc(b.cover)}" data-crop="0,0,1,1" alt="" style="clip-path:${sh}"></div></div>` : '';
     const body = isW ? `<div class="body"><div class="word">${esc(it.word)}</div><div class="ipa">${esc(it.ipa || '')}</div><div class="meaning hidden" data-reveal tabindex="0" role="button" aria-label="Show meaning">${esc(it.meaning_vi || '')}</div>${it.example ? `<div class="ex">${esc(it.example)}</div>` : ''}</div>`
       : `<div class="body"><p class="quote">${esc(it.text)}</p>${it.page ? `<small>p. ${esc(it.page)}</small>` : ''}${it.note ? `<p class="ex">${esc(it.note)}</p>` : ''}</div>`;
     return `<article class="card ${isW ? 'w' : 'q'}" style="${tearStyle('card' + id, 9)}" data-n="${n}">
       <div class="tag">${isW ? 'new word' : 'quote'}</div>${body}
       <div class="foot">${src}${barcode(id)}</div>
-      <div class="cut">${b ? coverHTML(b, id + 'big') : ''}</div></article>`;
+      <div class="cut">${cut}</div></article>`;
   }).join('');
   hydrateCovers(deck); deckPos();
 }
@@ -526,7 +629,7 @@ function renderBook(id) {
   if (!b) { el.innerHTML = '<p class="sub">Book not found.</p>'; return; }
   const ws = store.list('word').filter(w => w.book === id), qs = store.list('quote').filter(q => q.book === id);
   const isCur = prefs().currentBook === id;
-  el.innerHTML = `<div class="book-hero">${coverHTML(b, 'hero' + id)}<div><h1>${esc(b.title)}</h1><p class="sub">${esc(b.author || '')}</p>
+  el.innerHTML = `<div class="book-hero">${coverHTML(b)}<div><h1>${esc(b.title)}</h1><p class="sub">${esc(b.author || '')}${b.year ? ' · ' + esc(b.year) : ''}</p>
     <div class="row"><button class="btn ghost" id="setCur" ${isCur ? 'disabled' : ''}>${isCur ? 'Current book' : 'Set as current book'}</button>
     <label class="btn ghost file-btn small">Change cover<input type="file" accept="image/*" id="bCover" hidden></label>
     <select id="bShelf2" aria-label="Shelf"><option value="currently-reading">Reading</option><option value="to-read">Want to read</option><option value="read">Read</option></select></div></div></div>
@@ -570,6 +673,7 @@ function render() {
   $$('.tabs a').forEach(a => a.toggleAttribute('aria-current', a.dataset.v === view || (view === 'book' && a.dataset.v === 'books')));
   $$('.tabs a[aria-current]').forEach(a => a.setAttribute('aria-current', 'page'));
   document.body.classList.remove('quotes-bg');
+  renderPoster(view);
   if (view === 'today') renderToday();
   if (view === 'dictionary') { renderHistory(); }
   if (view === 'words') renderWords();
