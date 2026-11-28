@@ -7,6 +7,8 @@ import json, os, re, sys, time, urllib.request, urllib.parse
 import xml.etree.ElementTree as ET
 
 USER_ID = os.environ.get("GOODREADS_USER_ID", "202637799")
+# Goodreads now wants the RSS key from the "RSS" link at the bottom of a shelf page.
+RSS_KEY = os.environ.get("GOODREADS_RSS_KEY", "")
 SHELVES = ["currently-reading", "to-read", "read"]
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "data", "books.json")
@@ -28,7 +30,7 @@ def text(el, tag):
 def fetch_shelf(shelf):
     books, page = [], 1
     while page <= 30:
-        url = f"https://www.goodreads.com/review/list_rss/{USER_ID}?shelf={shelf}&page={page}"
+        url = f"https://www.goodreads.com/review/list_rss/{USER_ID}?shelf={shelf}&page={page}" + (f"&key={RSS_KEY}" if RSS_KEY else "")
         root = ET.fromstring(get(url))
         items = root.findall("./channel/item")
         if not items:
