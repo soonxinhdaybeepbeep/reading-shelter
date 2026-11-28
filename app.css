@@ -262,3 +262,8 @@ textarea{margin:.8rem 0 .5rem;resize:vertical}
 .kv{display:grid;grid-template-columns:5.5rem minmax(0,1fr) auto;gap:.6rem;align-items:center}
 .kv span{font-weight:700}.kv code{font-size:13px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:.35rem .5rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .panel code{font-size:.92em}
+.dup-bar{display:flex;gap:.8rem;align-items:center;flex-wrap:wrap;background:#ffe14d;color:var(--ink);padding:.6rem .9rem;border-radius:12px;margin-bottom:.8rem}
+.dup-bar span{flex:1 1 220px}
+.seg.dim{opacity:.45}
+.btn.danger-fill{background:#c0242b;border-color:#c0242b;color:#fff}
+.btn.danger{color:#c0242b;border-color:#c0242b}

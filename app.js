@@ -575,6 +575,8 @@ function bookSheet() {
     $('#mManual', root).onsubmit = ev => {
       ev.preventDefault();
       const title = $('#bT', root).value.trim(); if (!title) return;
+      const dup = existingBook(title, $('#bA', root).value.trim());
+      if (dup) { sheet.close(); toast(`“${dup.title}” is already on your shelf`); location.hash = 'book/' + encodeURIComponent(dup.id); return; }
       const id = 'my-' + slug(title).slice(0, 40) + '-' + Date.now().toString(36);
       store.put('book', { title, author: $('#bA', root).value.trim(), year: $('#bY', root).value.trim(), cover: coverData, shelf: $('#bShelfM', root).value, added_at: nowISO() }, id);
       sheet.close(); toast('Book added'); location.hash = 'book/' + encodeURIComponent(id);
@@ -593,6 +595,8 @@ function bookSheet() {
         + `<li class="muted">Not here? <button type="button" class="linkish" id="toManual">Add it by hand</button></li>`;
       $('#toManual', root).onclick = () => { setMode('manual'); $('#bT', root).value = q; };
       const add = (b, cover) => {
+        const dup = existingBook(b.title, b.author);
+        if (dup) { sheet.close(); toast(`“${dup.title}” is already on your shelf`); location.hash = 'book/' + encodeURIComponent(dup.id); return; }
         const id = (b.src === 'gb' ? 'gb-' : 'ol-') + String(b.key).replace(/[^A-Za-z0-9_-]/g, '');
         store.put('book', { title: b.title, author: b.author, year: b.year, isbn: b.isbn, cover: cover || b.cover || b.thumb || '', shelf: $('#bShelf', root).value, added_at: nowISO() }, id);
         sheet.close(); toast(`Added “${b.title}”`); render();
@@ -661,26 +665,32 @@ const goCard = dir => { const deck = $('#deck'); deck.scrollBy({ left: dir * (de
 
 // ---------- lists ----------
 function renderWords() {
-  const sel = $('#wordsBook').value, f = $('#wordsFilter').value.toLowerCase();
+  const sel = $('#wordsBook').value, f = normT($('#wordsFilter').value);
   $('#wordsBook').innerHTML = bookOptions(sel, true);
-  const ws = store.list('word').filter(w => (!sel || w.book === sel) && (!f || w.word.toLowerCase().includes(f) || (w.meaning_vi || '').toLowerCase().includes(f))).sort((a, b) => (b.added || '').localeCompare(a.added || ''));
+  const ws = store.list('word').filter(w => (!sel || w.book === sel) && (!f || normT(w.word + ' ' + (w.meaning_vi || '') + ' ' + (w.example || '')).includes(f))).sort((a, b) => (b.added || '').localeCompare(a.added || ''));
   $('#wordsList').innerHTML = ws.map(w => `<div class="item" data-id="${esc(w.id)}" style="${tearStyle('w' + w.id, 5)}" tabindex="0"><span class="w">${esc(w.word)}</span><small>${esc(w.ipa || '')}</small><span class="m">${esc(w.meaning_vi || '')}</span><small>${esc(bookById(w.book)?.title || '')}</small></div>`).join('')
     || `<div class="empty" style="${tearStyle('ew')}"><h2>No words yet</h2><p>Words you save from the Dictionary show up here.</p></div>`;
 }
 function renderQuotes() {
   const sel = $('#quotesBook').value;
   $('#quotesBook').innerHTML = bookOptions(sel, true);
-  const qs = store.list('quote').filter(q => !sel || q.book === sel).sort((a, b) => (b.added || '').localeCompare(a.added || ''));
+  const f = normT($('#quotesFilter').value);
+  const qs = store.list('quote').filter(q => (!sel || q.book === sel) && (!f || normT(q.text + ' ' + (bookById(q.book)?.title || '') + ' ' + (bookById(q.book)?.author || '') + ' ' + (q.note || '')).includes(f))).sort((a, b) => (b.added || '').localeCompare(a.added || ''));
   $('#quotesList').innerHTML = qs.map(q => `<div class="item" data-id="${esc(q.id)}" style="${tearStyle('q' + q.id, 5)}" tabindex="0"><span class="qt">${esc(q.text)}</span><small>${esc(bookById(q.book)?.title || '')}${q.page ? ' · ' + esc(pageLabel(q.page)) : ''}</small></div>`).join('')
-    || `<div class="empty" style="${tearStyle('eq')}"><h2>No quotes yet</h2><p>Tap Add quote and take a photo of the page. The text is pulled out for you.</p></div>`;
+    || (f ? `<p class="sub">No quotes match that search.</p>` : '') || `<div class="empty" style="${tearStyle('eq')}"><h2>No quotes yet</h2><p>Tap Add quote and take a photo of the page. The text is pulled out for you.</p></div>`;
 }
 let shelf = ls.get('shelf', 'currently-reading');
 function renderBooks() {
   $$('#shelfSeg button').forEach(b => b.setAttribute('aria-selected', b.dataset.shelf === shelf));
   const cur = prefs().currentBook;
-  const bs = allBooks().filter(b => (b.shelf || 'currently-reading') === shelf).sort((a, b) => (b.read_at || b.added_at || '').localeCompare(a.read_at || a.added_at || ''));
+  const f = normT($('#booksFilter').value);
+  const bs = allBooks().filter(b => f ? normT(b.title + ' ' + (b.author || '')).includes(f) : (b.shelf || 'currently-reading') === shelf).sort((a, b) => (b.read_at || b.added_at || '').localeCompare(a.read_at || a.added_at || ''));
+  $('#shelfSeg').classList.toggle('dim', !!f);
+  const dups = duplicateGroups();
+  $('#dupBar').hidden = !dups.length;
+  $('#dupBar span').textContent = dups.length ? `${dups.length} book${dups.length > 1 ? 's are' : ' is'} on your shelf twice (${dups.map(g => g[0].title).slice(0, 3).join(', ')}${dups.length > 3 ? '…' : ''}).` : '';
   $('#booksGrid').innerHTML = bs.map(b => `<button class="bk" data-id="${esc(b.id)}">${coverHTML(b)}<b>${esc(b.title)}</b><small>${esc(b.author || '')}</small>${b.id === cur ? '<br><span class="cur">current book</span>' : ''}</button>`).join('')
-    || `<p class="sub" style="grid-column:1/-1">No books on this shelf.</p>`;
+    || `<p class="sub" style="grid-column:1/-1">${f ? 'No books match that search.' : 'No books on this shelf.'}</p>`;
   $('#grNote').textContent = grNote();
   setTimeout(fillMissingCovers, 400);
   hydrateCovers($('#booksGrid'));
@@ -693,7 +703,8 @@ function renderBook(id) {
   el.innerHTML = `<div class="book-hero">${coverHTML(b)}<div><h1>${esc(b.title)}</h1><p class="sub">${esc(b.author || '')}${b.year ? ' · ' + esc(b.year) : ''}</p>
     <div class="row"><button class="btn ghost" id="setCur" ${isCur ? 'disabled' : ''}>${isCur ? 'Current book' : 'Set as current book'}</button>
     <label class="btn ghost file-btn small">Change cover<input type="file" accept="image/*" id="bCover" hidden></label>
-    <select id="bShelf2" aria-label="Shelf"><option value="currently-reading">Reading</option><option value="to-read">Want to read</option><option value="read">Read</option></select></div></div></div>
+    <select id="bShelf2" aria-label="Shelf"><option value="currently-reading">Reading</option><option value="to-read">Want to read</option><option value="read">Read</option></select>
+    <button class="btn ghost small danger" id="bDelete">Delete book</button></div></div></div>
     <h2 class="book-section">Words (${ws.length})</h2><div class="cards">${ws.map(w => `<div class="item" data-wid="${esc(w.id)}" style="${tearStyle('bw' + w.id, 5)}"><span class="w">${esc(w.word)}</span><span class="m">${esc(w.meaning_vi || '')}</span></div>`).join('') || '<p class="sub">No words from this book yet.</p>'}</div>
     <h2 class="book-section">Quotes (${qs.length})</h2><div class="cards">${qs.map(q => `<div class="item" data-qid="${esc(q.id)}" style="${tearStyle('bq' + q.id, 5)}"><span class="qt">${esc(q.text)}</span></div>`).join('') || '<p class="sub">No quotes from this book yet.</p>'}</div>`;
   $('#bShelf2').value = b.shelf || 'currently-reading';
@@ -707,8 +718,35 @@ function renderBook(id) {
     c.width = bmp.width * sc; c.height = bmp.height * sc; c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
     store.put('book', { ...b, ...local(), id: undefined, source: undefined, cover: c.toDataURL('image/jpeg', .82) }, id); renderBook(id);
   };
+  $('#bDelete').onclick = () => deleteBookSheet(b, ws, qs);
   $$('[data-wid]', el).forEach(n => n.onclick = () => wordSheet(store.get(n.dataset.wid)));
   $$('[data-qid]', el).forEach(n => n.onclick = () => quoteSheet(store.get(n.dataset.qid)));
+}
+
+function deleteBookSheet(b, ws, qs) {
+  const n = ws.length + qs.length;
+  const others = bookOptions('', false).replace('<option value="">No book</option>', '').split('</option>').filter(o => o.trim() && !o.includes(`value="${esc(b.id)}"`)).map(o => o + '</option>').join('');
+  openSheet(`<div class="hd"><h2>Delete this book?</h2><button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
+    <p><b>${esc(b.title)}</b>${b.author ? ' · ' + esc(b.author) : ''}</p>
+    ${n ? `<p>It has ${ws.length} word${ws.length === 1 ? '' : 's'} and ${qs.length} quote${qs.length === 1 ? '' : 's'}. What should happen to them?</p>
+    <label>Words and quotes<select id="dMove"><option value="__keep">Keep them, with no book</option><optgroup label="Move them to">${others}</optgroup><option value="__delete">Delete them too</option></select></label>` : '<p>It has no words or quotes.</p>'}
+    <p class="sub" style="color:var(--muted)">This is removed on all your devices.${b.id.startsWith('gr-') ? ' A Goodreads CSV import will not bring it back.' : ''}</p>
+    <div class="row"><button class="btn danger-fill" id="dGo">Delete book</button><button class="btn ghost" data-close>Cancel</button></div>`, root => {
+    $$('[data-close]', root).forEach(x => x.onclick = () => sheet.close());
+    $('#dGo', root).onclick = () => {
+      const to = $('#dMove', root)?.value || '__keep';
+      for (const [kind, list] of [['word', ws], ['quote', qs]]) for (const it of list) {
+        if (to === '__delete') store.del(it.id);
+        else store.put(kind, { ...it, id: undefined, book: to === '__keep' ? null : to }, it.id);
+      }
+      if (prefs().currentBook === b.id) setPrefs({ currentBook: to.startsWith('__') ? null : to });
+      // Goodreads books come from the shelf file, so they are hidden; books added here are deleted.
+      const fromFile = grBooks.some(x => x.id === b.id) || (store.get('grcsv')?.books || []).some(x => x.id === b.id);
+      if (fromFile) { const local = store.get(b.id) || {}; delete local.id; store.put('book', { ...local, title: b.title, hidden: true }, b.id); }
+      else store.del(b.id);
+      sheet.close(); toast(`Deleted “${b.title}”`); location.hash = 'books';
+    };
+  });
 }
 
 // ---------- highlights from Apple Books, Kindle and My Clippings.txt ----------
@@ -741,6 +779,7 @@ function parseShared(raw) {
 }
 function bookFor(title, author) {
   if (!title) return null;
+  const same = existingBook(title, author); if (same) return same.id;
   const nt = normT(title), books = allBooks();
   const hit = books.find(b => normT(b.title) === nt) || books.find(b => { const bt = normT(b.title); return bt.length > 3 && (bt.startsWith(nt) || nt.startsWith(bt)); });
   if (hit) return hit.id;
@@ -768,6 +807,44 @@ function processInbox() {
   }
   if (n) { toast(`${n} new highlight${n > 1 ? 's' : ''} added to Quotes`); if (view === 'quotes' || view === 'today') render(); setTimeout(fillMissingCovers, 1500); }
 }
+// Same book = same title (ignoring subtitle, series and accents) and, when both are known, same author surname.
+const titleKey = t => normT(String(t || '').split(/[:(]/)[0]);
+const surname = a => normT(String(a || '').split(',')[0]).split(' ').filter(Boolean).pop() || '';
+function sameBook(a, b) {
+  if (!a?.title || !b?.title || titleKey(a.title) !== titleKey(b.title)) return false;
+  const sa = surname(a.author), sb = surname(b.author);
+  return !sa || !sb || sa === sb || normT(a.author).includes(sb) || normT(b.author).includes(sa);
+}
+const existingBook = (title, author) => allBooks().find(b => sameBook(b, { title, author }));
+function duplicateGroups() {
+  const groups = [], seen = new Set(), books = allBooks();
+  for (const b of books) {
+    if (seen.has(b.id)) continue;
+    const g = books.filter(x => !seen.has(x.id) && sameBook(b, x));
+    g.forEach(x => seen.add(x.id));
+    if (g.length > 1) groups.push(g);
+  }
+  return groups;
+}
+function mergeDuplicates() {
+  let merged = 0;
+  for (const g of duplicateGroups()) {
+    // Keep the Goodreads copy if there is one, else the one with a cover, else the oldest.
+    const keep = [...g].sort((a, b) => (b.id.startsWith('gr-') - a.id.startsWith('gr-')) || (!!b.cover - !!a.cover) || String(a.added_at || '').localeCompare(String(b.added_at || '')))[0];
+    const patch = {};
+    for (const d of g) if (d.id !== keep.id) {
+      for (const k of ['cover', 'author', 'year', 'isbn']) if (!keep[k] && !patch[k] && d[k]) patch[k] = d[k];
+      for (const kind of ['word', 'quote']) for (const it of store.list(kind).filter(x => x.book === d.id)) store.put(kind, { ...it, id: undefined, book: keep.id }, it.id);
+      if (prefs().currentBook === d.id) setPrefs({ currentBook: keep.id });
+      const local = store.get(d.id) || {}; delete local.id;
+      store.put('book', { ...local, title: d.title, hidden: true }, d.id);
+      merged++;
+    }
+    if (Object.keys(patch).length) { const local = store.get(keep.id) || {}; delete local.id; store.put('book', { ...local, ...patch }, keep.id); }
+  }
+  toast(merged ? `Merged ${merged} duplicate book${merged > 1 ? 's' : ''}` : 'No duplicates found'); render();
+}
+
 function importClippings(text) {
   const have = new Set(store.list('quote').map(q => normT(q.text)));
   let added = 0, skipped = 0;
@@ -861,6 +938,9 @@ window.addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
   $('#wordsBook').onchange = renderWords; $('#wordsFilter').oninput = renderWords;
   $('#wordsList').addEventListener('click', e => { const i = e.target.closest('[data-id]'); if (i) wordSheet(store.get(i.dataset.id)); });
   $('#quotesBook').onchange = renderQuotes;
+  $('#quotesFilter').oninput = renderQuotes;
+  $('#booksFilter').oninput = renderBooks;
+  $('#mergeDups').onclick = mergeDuplicates;
   $('#quotesList').addEventListener('click', e => { const i = e.target.closest('[data-id]'); if (i) quoteSheet(store.get(i.dataset.id)); });
   $('#addQuote').onclick = () => quoteSheet();
   $('#addBook').onclick = () => bookSheet();

@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;700&family=Playfair+Display:wght@700;900&family=Montserrat:wght@600;700&family=Patrick+Hand&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=12">
+<link rel="stylesheet" href="app.css?v=14">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -87,7 +87,7 @@
 
       <select id="wordsBook" aria-label="Filter by book"></select>
     </div>
-    <input id="wordsFilter" class="filter" type="search" placeholder="Filter saved words" aria-label="Filter saved words">
+    <input id="wordsFilter" class="filter" type="search" placeholder="Search words and meanings" aria-label="Search words and meanings">
     <div id="wordsList" class="cards"></div>
   </section>
 
@@ -99,6 +99,7 @@
       <div class="row"><label class="btn ghost file-btn">Import Kindle clippings<input type="file" id="clipFile2" accept=".txt,text/plain" hidden></label>
       <button class="btn" id="addQuote"><svg><use href="#i-plus"/></svg> Add quote</button></div>
     </div>
+    <input id="quotesFilter" class="filter" type="search" placeholder="Search quotes, books, authors" aria-label="Search quotes">
     <select id="quotesBook" aria-label="Filter by book" class="filter"></select>
     <div id="quotesList" class="cards"></div>
   </section>
@@ -110,6 +111,8 @@
 
       <button class="btn" id="addBook"><svg><use href="#i-plus"/></svg> Add book</button>
     </div>
+    <input id="booksFilter" class="filter" type="search" placeholder="Search all shelves by title or author" aria-label="Search books">
+    <div class="dup-bar" id="dupBar" hidden><span></span><button class="btn small" id="mergeDups">Merge duplicates</button></div>
     <div class="seg" id="shelfSeg" role="tablist">
       <button data-shelf="currently-reading" role="tab">Reading</button>
       <button data-shelf="to-read" role="tab">Want to read</button>
@@ -212,7 +215,7 @@
 <dialog id="sheet" class="sheet"><div id="sheetBody"></div></dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="config.js?v=12"></script>
-<script type="module" src="app.js?v=12"></script>
+<script src="config.js?v=14"></script>
+<script type="module" src="app.js?v=14"></script>
 </body>
 </html>
