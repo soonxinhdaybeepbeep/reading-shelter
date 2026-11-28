@@ -293,14 +293,14 @@ function renderPoster(view) {
 }
 
 // ---------- dictionary ----------
-const dictCache = ls.get('dictCache', {});
+const dictCache = ls.get('dictCache2', {});
 async function lookup(word) {
   const key = word.toLowerCase().trim();
   if (dictCache[key]) return dictCache[key];
   const gt = fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=vi&hl=en&dt=t&dt=bd&dj=1&q=${encodeURIComponent(key)}`).then(r => r.ok ? r.json() : null).catch(() => null);
   const fd = fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(key)}`).then(r => r.ok ? r.json() : null).catch(() => null);
   let [g, f] = await Promise.all([gt, fd]);
-  const out = { word: key, ipaUK: '', ipaUS: '', ipa: '', main: '', groups: [], definition_en: '', audio: '' };
+  const out = { word: key, ipaUK: '', ipaUS: '', ipa: '', main: '', groups: [], senses: {}, definition_en: '', audio: '' };
   if (Array.isArray(f) && f[0]) {
     const ph = f.flatMap(e => e.phonetics || []);
     out.ipaUK = ph.find(p => /-uk\./.test(p.audio || '') && p.text)?.text || '';
@@ -308,11 +308,18 @@ async function lookup(word) {
     out.ipa = f[0].phonetic || ph.find(p => p.text)?.text || out.ipaUS || out.ipaUK;
     out.audio = ph.find(p => p.audio)?.audio || '';
     out.definition_en = f[0].meanings?.[0]?.definitions?.[0]?.definition || '';
+    // English senses per part of speech, to tell the Vietnamese meanings apart.
+    const senses = {};
+    for (const en of f) for (const m of en.meanings || []) {
+      const list = senses[m.partOfSpeech] ||= [];
+      for (const d of m.definitions || []) if (list.length < 3) list.push({ d: d.definition, ex: d.example || '' });
+    }
+    out.senses = senses;
     out.word = f[0].word || key;
   }
   if (g) {
     out.main = (g.sentences || []).map(s => s.trans || '').join('').trim();
-    out.groups = (g.dict || []).map(d => ({ pos: d.pos, terms: (d.entry || []).slice(0, 8).map(e => ({ vi: e.word, en: (e.reverse_translation || []).slice(0, 4).join(', ') })) }));
+    out.groups = (g.dict || []).map(d => ({ pos: d.pos, terms: (d.entry || []).slice(0, 12).map(e => ({ vi: e.word, en: (e.reverse_translation || []).slice(0, 4).join(', ') })) }));
   } else {
     const m = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(key)}&langpair=en|vi`).then(r => r.json()).catch(() => null);
     out.main = m?.responseData?.translatedText || '';
@@ -320,7 +327,7 @@ async function lookup(word) {
   if (!out.main && !out.groups.length && !out.ipa) throw new Error('No result');
   dictCache[key] = out;
   const keys = Object.keys(dictCache); if (keys.length > 400) delete dictCache[keys[0]];
-  ls.set('dictCache', dictCache);
+  ls.set('dictCache2', dictCache);
   return out;
 }
 function speak(word, audio) {
@@ -344,6 +351,32 @@ async function suggest(q) {
   ul.innerHTML = rows.map(r => `<li><button type="button" data-w="${esc(r.w)}"><span>${esc(r.w)}</span><small>${esc(r.note)}</small></button></li>`).join('');
 }
 
+// Up to 3 meaning lines: one per part of speech (Google lists the most common first),
+// each with its top Vietnamese words. A word with one part of speech is split into lines by sense.
+const POS_VI = { noun: 'n', verb: 'v', adjective: 'adj', adverb: 'adv', preposition: 'prep', pronoun: 'pron', conjunction: 'conj', interjection: 'interj', abbreviation: 'abbr', phrase: 'phr' };
+function senseLines(groups, main) {
+  groups = (groups || []).filter(g => g.terms?.length);
+  if (!groups.length) return main ? [{ pos: '', vi: main }] : [];
+  if (groups.length >= 2) return groups.slice(0, 3).map(g => ({ pos: POS_VI[g.pos] || g.pos, vi: g.terms.slice(0, 4).map(t => t.vi).join(', ') }));
+  // One part of speech: cluster its words by the English sense they translate back to.
+  const g = groups[0], clusters = [];
+  for (const t of g.terms) {
+    const key = (t.en || '').split(',')[0].trim().toLowerCase();
+    const c = clusters.find(c => key && c.keys.has(key)) || clusters[clusters.push({ keys: new Set(), vi: [] }) - 1];
+    (t.en || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean).forEach(k => c.keys.add(k));
+    if (c.vi.length < 4) c.vi.push(t.vi);
+  }
+  return clusters.slice(0, 3).map(c => ({ pos: POS_VI[g.pos] || g.pos, vi: c.vi.join(', ') }));
+}
+const meaningText = lines => lines.map(l => (l.pos ? `(${l.pos}) ` : '') + l.vi).join(' · ');
+const wordLines = w => w.meanings?.length ? senseLines(w.meanings, w.meaning_main) : (w.meaning_vi ? [{ pos: '', vi: w.meaning_vi }] : []);
+
+async function translateVi(text) {
+  const j = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=vi&dt=t&dj=1&q=${encodeURIComponent(text)}`).then(r => r.ok ? r.json() : null).catch(() => null);
+  if (j) return (j.sentences || []).map(x => x.trans || '').join('').trim();
+  const m = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=en|vi`).then(r => r.json()).catch(() => null);
+  return m?.responseData?.translatedText || '';
+}
 async function showEntry(word) {
   word = word.trim(); if (!word) return;
   $('#dictInput').value = word; $('#suggest').innerHTML = '';
@@ -357,25 +390,34 @@ async function showEntry(word) {
   const existing = store.list('word').find(w => w.word.toLowerCase() === e.word.toLowerCase());
   const ipas = [e.ipaUK && `<span><b>UK</b>${esc(e.ipaUK)}</span>`, e.ipaUS && `<span><b>US</b>${esc(e.ipaUS)}</span>`].filter(Boolean);
   if (!ipas.length && e.ipa) ipas.push(`<span>${esc(e.ipa)}</span>`);
+  const lines = senseLines(e.groups, e.main);
   box.innerHTML = `<article class="entry" style="${tearStyle('en' + e.word)}">
     <div class="hd"><h2 class="w">${esc(e.word)}</h2><button class="icon-btn" id="say" aria-label="Pronounce"><svg><use href="#i-speak"/></svg></button></div>
     <div class="ipas">${ipas.join('') || '<span>No IPA found</span>'}</div>
-    ${e.main ? `<p class="main">${esc(e.main)}</p>` : ''}
-    ${e.groups.map(g => `<div class="pos"><h3>${esc(g.pos)}</h3><ul>${g.terms.map(t => `<li>${esc(t.vi)} ${t.en ? `<small>(${esc(t.en)})</small>` : ''}</li>`).join('')}</ul></div>`).join('')}
+    <ol class="senses">${lines.map(l => `<li>${l.pos ? `<b class="pos-tag">${esc(l.pos)}</b>` : ''}<span>${esc(l.vi)}</span></li>`).join('')}</ol>
+    ${lines.length < 2 ? '<p class="sub hint">The dictionary only gave one meaning for this word. Paste the sentence from your book below to see how it reads there.</p>' : ''}
     <form class="save-bar" id="saveForm">
+      <label class="full">Sentence from the book (optional)<textarea id="saveEx" rows="2" placeholder="Paste the sentence where you met this word">${esc(existing?.example || '')}</textarea></label>
+      <div class="ctx-row"><button type="button" class="btn ghost small" id="ctxBtn">Translate this sentence</button><p class="ctx" id="ctxOut">${esc(existing?.example_vi || '')}</p></div>
       <select id="saveBook" aria-label="Book">${bookOptions(existing?.book || p.currentBook)}</select>
-      <input id="saveEx" placeholder="Sentence from the book (optional)" value="${esc(existing?.example || '')}">
       <button class="btn" type="submit">${existing ? 'Update saved word' : 'Save word'}</button>
     </form>
   </article>`;
   $('#say').onclick = () => speak(e.word, e.audio);
+  $('#ctxBtn').onclick = async () => {
+    const sent = $('#saveEx').value.trim(); if (!sent) { toast('Paste the sentence first'); return; }
+    $('#ctxOut').textContent = 'Translating…';
+    $('#ctxOut').textContent = await translateVi(sent) || 'Could not translate. Are you online?';
+  };
   $('#saveForm').onsubmit = ev => {
     ev.preventDefault();
     const book = $('#saveBook').value || null;
-    const meaning = e.main || e.groups[0]?.terms[0]?.vi || '';
+    const meaning = meaningText(lines) || e.main || '';
+    const ctx = $('#ctxOut').textContent.trim();
     store.put('word', {
-      ...(existing || {}), word: e.word, ipa: e.ipaUK || e.ipa || e.ipaUS, ipa_us: e.ipaUS, pos: e.groups.map(g => g.pos).join(', '),
-      meaning_vi: meaning, meanings: e.groups, definition_en: e.definition_en, example: $('#saveEx').value.trim(),
+      ...(existing || {}), id: undefined, word: e.word, ipa: e.ipaUK || e.ipa || e.ipaUS, ipa_us: e.ipaUS, pos: e.groups.map(g => g.pos).join(', '),
+      meaning_vi: meaning, meaning_main: e.main, meanings: e.groups, definition_en: e.definition_en,
+      example: $('#saveEx').value.trim(), example_vi: ctx && !/^(Translating|Could not)/.test(ctx) ? ctx : (existing?.example_vi || ''),
       book, added: existing?.added || nowISO(),
     }, existing?.id);
     if (book) setPrefs({ currentBook: book });
@@ -645,7 +687,7 @@ function renderToday(force) {
     const src = b ? `<div class="src"><div><b>${esc(b.title)}</b><small>${esc(b.author || '')}</small></div></div>` : `<div class="src"><div><b>No book</b></div></div>`;
     const sh = cutShape(rng('cut' + id));
     const cut = b?.cover ? `<div class="piece in-card"><div class="scrap" style="clip-path:${sh}"><img class="ht" data-src="${esc(b.cover)}" data-crop="0,0,1,1" alt="" style="clip-path:${sh}"></div></div>` : '';
-    const body = isW ? `<div class="body"><div class="word">${esc(it.word)}</div><div class="ipa">${esc(it.ipa || '')}</div><div class="meaning hidden" data-reveal tabindex="0" role="button" aria-label="Show meaning">${esc(it.meaning_vi || '')}</div>${it.example ? `<div class="ex">${esc(it.example)}</div>` : ''}</div>`
+    const body = isW ? `<div class="body"><div class="word">${esc(it.word)}</div><div class="ipa">${esc(it.ipa || '')}</div><div class="meaning hidden" data-reveal tabindex="0" role="button" aria-label="Show meaning">${wordLines(it).map(l => `<span class="mline">${l.pos ? `<b class="pos-tag">${esc(l.pos)}</b>` : ''}${esc(l.vi)}</span>`).join('')}</div>${it.example ? `<div class="ex">${esc(it.example)}${it.example_vi ? `<span class="ex-vi">${esc(it.example_vi)}</span>` : ''}</div>` : ''}</div>`
       : `<div class="body"><p class="quote">${esc(it.text)}</p>${it.page ? `<small>${esc(pageLabel(it.page))}</small>` : ''}${it.note ? `<p class="ex">${esc(it.note)}</p>` : ''}</div>`;
     return `<article class="card ${isW ? 'w' : 'q'}" style="${tearStyle('card' + id, 9)}" data-n="${n}">
       <div class="tag">${isW ? 'new word' : 'quote'}</div>${body}
@@ -668,7 +710,7 @@ function renderWords() {
   const sel = $('#wordsBook').value, f = normT($('#wordsFilter').value);
   $('#wordsBook').innerHTML = bookOptions(sel, true);
   const ws = store.list('word').filter(w => (!sel || w.book === sel) && (!f || normT(w.word + ' ' + (w.meaning_vi || '') + ' ' + (w.example || '')).includes(f))).sort((a, b) => (b.added || '').localeCompare(a.added || ''));
-  $('#wordsList').innerHTML = ws.map(w => `<div class="item" data-id="${esc(w.id)}" style="${tearStyle('w' + w.id, 5)}" tabindex="0"><span class="w">${esc(w.word)}</span><small>${esc(w.ipa || '')}</small><span class="m">${esc(w.meaning_vi || '')}</span><small>${esc(bookById(w.book)?.title || '')}</small></div>`).join('')
+  $('#wordsList').innerHTML = ws.map(w => `<div class="item" data-id="${esc(w.id)}" style="${tearStyle('w' + w.id, 5)}" tabindex="0"><span class="w">${esc(w.word)}</span><small>${esc(w.ipa || '')}</small><span class="m">${wordLines(w).map(l => `<span class="mline">${l.pos ? `<b class="pos-tag">${esc(l.pos)}</b>` : ''}${esc(l.vi)}</span>`).join('')}</span><small>${esc(bookById(w.book)?.title || '')}</small></div>`).join('')
     || `<div class="empty" style="${tearStyle('ew')}"><h2>No words yet</h2><p>Words you save from the Dictionary show up here.</p></div>`;
 }
 function renderQuotes() {

@@ -267,3 +267,19 @@ textarea{margin:.8rem 0 .5rem;resize:vertical}
 .seg.dim{opacity:.45}
 .btn.danger-fill{background:#c0242b;border-color:#c0242b;color:#fff}
 .btn.danger{color:#c0242b;border-color:#c0242b}
+
+/* dictionary: up to three meanings */
+.senses{margin:.4rem 0 .6rem;padding-left:1.4rem;display:grid;gap:.35rem;font-size:19px;font-weight:600}
+.senses li::marker{color:var(--blue);font-weight:700}
+.pos-tag{display:inline-block;font-size:12px;font-weight:700;color:#fff;background:var(--blue);border-radius:4px;padding:1px 6px;margin-right:.45rem;vertical-align:2px;font-family:var(--body);text-transform:none;letter-spacing:0}
+.mline{display:block}
+.card .meaning{display:grid;gap:.25rem;font-size:19px}
+.card .meaning .mline{line-height:1.35}
+@media (max-width:760px){.card .meaning{justify-items:center}}
+.entry .hint{color:var(--muted);margin:.2rem 0 .4rem;font-size:14px}
+.save-bar .full{flex:1 1 100%;display:grid;gap:.3rem;font-weight:500;font-size:14px}
+.save-bar textarea{width:100%;min-height:64px;margin:0;border:2px solid var(--ink);border-radius:12px;padding:.5rem .8rem;font-size:16px}
+.ctx-row{flex:1 1 100%;display:flex;gap:.6rem;align-items:flex-start;flex-wrap:wrap}
+.ctx{flex:1 1 200px;margin:0;font-style:italic;color:#333}
+.ex-vi{display:block;font-style:normal;color:var(--muted);margin-top:.25rem}
+.card .meaning.hidden + .ex .ex-vi{filter:blur(6px)}
