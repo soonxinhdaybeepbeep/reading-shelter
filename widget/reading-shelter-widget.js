@@ -1,13 +1,13 @@
 // Reading Shelter home screen widget for the Scriptable app (iPhone).
 // Shows one random saved word or quote, Readwise-style. Tap it to open the app.
 //
-// Setup: paste this whole file into a new Scriptable script, fill in the four
-// values below, run it once, then add a Scriptable widget to your home screen
+// Setup: copy this from the app (Settings > Phone widget), paste it into a new
+// Scriptable script, run it once, then add a Scriptable widget to your home screen
 // and pick this script. Works in small, medium and large sizes.
 
-const SUPABASE_URL = "https://YOUR-PROJECT.supabase.co";
-const SUPABASE_ANON_KEY = "YOUR-ANON-KEY";
-const APP_URL = "https://YOUR-GITHUB-NAME.github.io/reading-shelter/";
+const SUPABASE_URL = "https://sgbfuypdamwzshdqlizg.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_XUVUAXF40viastjWIkFKDQ_vmvgnFLT";
+const APP_URL = "https://soonxinhdaybeepbeep.github.io/reading-shelter/";
 const EMAIL = "you@example.com"; // the email you sign in to Reading Shelter with
 // The password is asked once and kept in the iPhone Keychain, not in this file.
 

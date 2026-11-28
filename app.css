@@ -250,3 +250,4 @@ textarea{margin:.8rem 0 .5rem;resize:vertical}
 .piece img.raw{aspect-ratio:3/4;object-fit:cover;filter:saturate(1.25) contrast(1.08)}
 .results li.res{display:grid;gap:4px}
 .own-cover{justify-self:start;font-size:14px;color:var(--blue);text-decoration:underline;cursor:pointer;padding:2px 4px;min-height:32px;display:inline-flex;align-items:center}
+.steps{margin:.8rem 0 1rem;padding-left:1.3rem}.steps li{margin:.35rem 0}.steps a{color:var(--blue)}

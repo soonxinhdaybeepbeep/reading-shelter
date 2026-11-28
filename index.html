@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;700&family=Playfair+Display:wght@700;900&family=Montserrat:wght@600;700&family=Patrick+Hand&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=5">
+<link rel="stylesheet" href="app.css?v=6">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -148,6 +148,21 @@
       </div>
     </div>
 
+    <div class="panel torn-box" id="widgetPanel">
+      <h2>Phone widget</h2>
+      <p class="sub">Shows a saved word or quote on your iPhone home screen, a new one each hour. It needs the free Scriptable app.</p>
+      <ol class="steps">
+        <li>Install <a href="https://apps.apple.com/app/scriptable/id1405459188">Scriptable</a> from the App Store.</li>
+        <li>Tap <b>Copy widget script</b> below.</li>
+        <li>Open Scriptable, tap <b>+</b>, paste, and name it Reading Shelter.</li>
+        <li>Tap ▶ to run it once and type your app password. It is kept in the iPhone Keychain.</li>
+        <li>On the home screen, press and hold, tap <b>Edit</b> &gt; <b>Add Widget</b> &gt; <b>Scriptable</b>, pick a size, and add it.</li>
+        <li>Press and hold the new widget, tap <b>Edit Widget</b>, and set <b>Script</b> to Reading Shelter.</li>
+      </ol>
+      <button class="btn" id="copyWidget">Copy widget script</button>
+      <p class="sub" id="widgetNote"></p>
+    </div>
+
     <div class="panel torn-box">
       <h2>Daily review</h2>
       <label class="inline">Cards per day
@@ -175,7 +190,7 @@
 <dialog id="sheet" class="sheet"><div id="sheetBody"></div></dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="config.js?v=5"></script>
-<script type="module" src="app.js?v=5"></script>
+<script src="config.js?v=6"></script>
+<script type="module" src="app.js?v=6"></script>
 </body>
 </html>

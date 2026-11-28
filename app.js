@@ -788,6 +788,15 @@ window.addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
     sync.renderSettings(); ls.set('pulledAt', '1970-01-01T00:00:00Z'); sync.run(); toast('Signed in');
   };
   $('#syncNow').onclick = () => sync.run();
+  $('#copyWidget').onclick = async () => {
+    const email = sync.user?.email;
+    if (!email) { $('#widgetNote').textContent = 'Sign in above first, so the widget knows which account to read.'; return; }
+    try {
+      const code = (await fetch('widget/reading-shelter-widget.js', { cache: 'no-cache' }).then(r => r.text())).replace('you@example.com', email);
+      try { await navigator.clipboard.writeText(code); $('#widgetNote').textContent = 'Copied. Now open Scriptable and paste it into a new script.'; }
+      catch { $('#importText').value = code; $('#widgetNote').textContent = 'Copy was blocked. The script is in the box under Your data: select all and copy it.'; }
+    } catch { $('#widgetNote').textContent = 'Could not load the widget script. Are you online?'; }
+  };
   $('#signOut').onclick = async () => { await sync.sb?.auth.signOut(); sync.user = null; sync.renderSettings(); };
   $('#copyExport').onclick = async () => { try { await navigator.clipboard.writeText(JSON.stringify({ items: store.items }, null, 1)); toast('Backup copied'); } catch { $('#importText').value = JSON.stringify({ items: store.items }); toast('Copy the text in the box below'); } };
   $('#importFile').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { importData(JSON.parse(await f.text())); } catch { toast('That file is not valid JSON'); } };
