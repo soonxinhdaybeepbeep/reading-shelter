@@ -727,6 +727,10 @@ function parseShared(raw) {
       if (m) { title = m[1]; author = m[2]; t = noLink.slice(0, m.index + 1); source = 'Kindle'; }
     }
   }
+  if (!title) {
+    m = t.match(/\n+\s*([^\n]+?)\.\s+([^\n]+?)\s*\((?:Kindle Locations?|Kindle Location|Location|Page|p\.)[^)]*\)\.?[^\n]*$/i);
+    if (m) { author = m[1].split(',').length === 2 ? m[1].split(',').reverse().map(x => x.trim()).join(' ') : m[1]; title = m[2]; t = t.slice(0, m.index); source = 'Kindle'; }
+  }
   t = t.replace(/\n+\s*https?:\/\/\S+\s*$/, '').trim().replace(/^["“”']+|["“”']+$/g, '').trim();
   return { text: t, title: title.trim(), author: author.trim().replace(/[.;]$/, ''), source };
 }
@@ -744,7 +748,7 @@ function processInbox() {
   let n = 0;
   for (const q of store.list('quote').filter(q => q.raw)) {
     const p = parseShared(q.text);
-    store.put('quote', { ...q, id: undefined, raw: undefined, text: p.text || q.text, book: q.book || bookFor(p.title, p.author), source: p.source || 'Shortcut', added: q.added || nowISO() }, q.id);
+    store.put('quote', { ...q, id: undefined, raw: undefined, text: p.text || q.text, book: q.book || bookFor(p.title, p.author) || prefs().currentBook || null, source: p.source || 'Shortcut', added: q.added || nowISO() }, q.id);
     n++;
   }
   if (n) { toast(`${n} new highlight${n > 1 ? 's' : ''} added to Quotes`); if (view === 'quotes' || view === 'today') render(); setTimeout(fillMissingCovers, 1500); }
