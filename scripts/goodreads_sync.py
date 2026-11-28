@@ -159,6 +159,17 @@ def best_cover(b):
                 break
     except Exception:
         pass
+    # Vietnamese editions: Tiki's shop search usually has them.
+    try:
+        j = json.loads(get("https://tiki.vn/api/v2/products?" + urllib.parse.urlencode({"q": f'{b["title"]} {b["author"]}', "limit": 5})))
+        want = set(re.findall(r"\w+", b["title"].lower()))
+        for prod in j.get("data", []):
+            name = set(re.findall(r"\w+", (prod.get("name") or "").lower()))
+            if want and len(want & name) >= max(1, int(len(want) * 0.7)) and prod.get("thumbnail_url"):
+                cands.append(re.sub(r"/cache/\d+x\d+/", "/", prod["thumbnail_url"]))
+                break
+    except Exception as e:
+        print(f"  tiki {b['title']}: {e}", file=sys.stderr)
     best = None
     for u in cands:
         try:
