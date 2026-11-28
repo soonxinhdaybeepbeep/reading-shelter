@@ -200,7 +200,9 @@ function importGoodreadsCSV(text) {
 }
 const bookById = id => allBooks().find(b => b.id === id) || null;
 function bookOptions(sel, withAll) {
-  const bs = allBooks().sort((a, b) => (a.shelf === 'currently-reading' ? -1 : 0) - (b.shelf === 'currently-reading' ? -1 : 0) || a.title.localeCompare(b.title));
+  const when = b => String(b.read_at || b.added_at || b.started || '');
+  const rank = b => b.shelf === 'currently-reading' ? 0 : b.shelf === 'read' ? 1 : 2;
+  const bs = allBooks().sort((a, b) => rank(a) - rank(b) || when(b).localeCompare(when(a)) || a.title.localeCompare(b.title));
   return (withAll ? `<option value="">All books</option>` : `<option value="">No book</option>`) +
     bs.map(b => `<option value="${esc(b.id)}" ${b.id === sel ? 'selected' : ''}>${esc(b.title)}</option>`).join('');
 }
@@ -715,8 +717,11 @@ const normT = v => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-�
 function parseShared(raw) {
   let t = String(raw || '').replace(/\r/g, '').trim(), title = '', author = '', source = '';
   t = t.replace(/\n*\s*(This material may be protected by copyright\.?|Tài liệu này có thể được bảo vệ bản quyền\.?)\s*$/i, '');
+  // Apple Books, one-line form: Excerpt From: Author. “Title.” Apple Books. https://books.apple.com/...
+  let m1 = t.match(/\n*\s*(?:Excerpt From|Trích đoạn từ|Trích từ|Trích dẫn từ|Đoạn trích từ)\s*:\s*([^\n]*?)\.?\s*["“]([^"”\n]+?)\.?["”]\.?[^\n]*(?:\n[\s\S]*)?$/i);
+  if (m1) { author = m1[1]; title = m1[2]; t = t.slice(0, m1.index); source = 'Apple Books'; }
   // Apple Books: the quote, then "Excerpt From", the title and the author on their own lines.
-  let m = t.match(/\n+\s*(?:Excerpt From|Trích đoạn từ|Trích từ|Trích dẫn từ)[:\s]*\n?([^\n]+)\n([^\n]+)\s*$/i);
+  let m = title ? null : t.match(/\n+\s*(?:Excerpt From|Trích đoạn từ|Trích từ|Trích dẫn từ|Đoạn trích từ)[:\s]*\n?([^\n]+)\n([^\n]+)[\s\S]*$/i);
   if (m) { title = m[1]; author = m[2]; t = t.slice(0, m.index); source = 'Apple Books'; }
   // Kindle app: the quote, then "Title by Author" (sometimes "from ..." and a read.amazon link).
   if (!title) {
@@ -739,6 +744,9 @@ function bookFor(title, author) {
   const nt = normT(title), books = allBooks();
   const hit = books.find(b => normT(b.title) === nt) || books.find(b => { const bt = normT(b.title); return bt.length > 3 && (bt.startsWith(nt) || nt.startsWith(bt)); });
   if (hit) return hit.id;
+  const words = nt.split(' ').filter(w => w.length > 2), na = normT(author).split(' ').pop();
+  const fuzzy = words.length && books.find(b => { const bt = normT(b.title); const share = words.filter(w => bt.includes(w)).length / words.length; return share >= .75 && (!na || normT(b.author).includes(na)); });
+  if (fuzzy) return fuzzy.id;
   const id = 'my-' + slug(title).slice(0, 40) + '-' + Date.now().toString(36);
   store.put('book', { title, author, shelf: 'currently-reading', added_at: nowISO() }, id);
   return id;
@@ -748,7 +756,14 @@ function processInbox() {
   let n = 0;
   for (const q of store.list('quote').filter(q => q.raw)) {
     const p = parseShared(q.text);
-    store.put('quote', { ...q, id: undefined, raw: undefined, text: p.text || q.text, book: q.book || bookFor(p.title, p.author) || prefs().currentBook || null, source: p.source || 'Shortcut', added: q.added || nowISO() }, q.id);
+    store.put('quote', { ...q, id: undefined, raw: undefined, raw_text: q.text, text: p.text || q.text, book: q.book || bookFor(p.title, p.author) || prefs().currentBook || null, source: p.source || 'Shortcut', added: q.added || nowISO() }, q.id);
+    n++;
+  }
+  // Quotes saved before a format was understood still hold the source line: try again.
+  for (const q of store.list('quote').filter(q => q.source === 'Shortcut' && !q.refiled)) {
+    const p = parseShared(q.raw_text || q.text);
+    if (!p.title) continue;
+    store.put('quote', { ...q, id: undefined, refiled: true, raw_text: q.raw_text || q.text, text: p.text, book: bookFor(p.title, p.author), source: p.source }, q.id);
     n++;
   }
   if (n) { toast(`${n} new highlight${n > 1 ? 's' : ''} added to Quotes`); if (view === 'quotes' || view === 'today') render(); setTimeout(fillMissingCovers, 1500); }
