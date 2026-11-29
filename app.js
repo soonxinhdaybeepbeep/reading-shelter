@@ -474,18 +474,113 @@ function renderHistory() {
 
 // ---------- OCR ----------
 let tess;
-async function ocr(file, status) {
+async function ocr(src, status, whole = false) {
   status('Reading the page… (first time downloads about 10 MB)');
   if (!tess) {
     await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'; s.onload = res; s.onerror = rej; document.head.append(s); });
     tess = await window.Tesseract.createWorker('eng', 1, { logger: m => m.status === 'recognizing text' && status(`Reading the page… ${Math.round(m.progress * 100)}%`) });
   }
-  const bmp = await createImageBitmap(file);
-  const sc = Math.min(1, 2200 / Math.max(bmp.width, bmp.height));
-  const c = document.createElement('canvas'); c.width = bmp.width * sc; c.height = bmp.height * sc;
-  const x = c.getContext('2d'); x.filter = 'grayscale(1) contrast(1.3)'; x.drawImage(bmp, 0, 0, c.width, c.height);
+  // src is the cropped canvas. Scale so the text is big enough but not huge.
+  const long = Math.max(src.width, src.height), sc = Math.min(2400 / long, Math.max(1, 1600 / src.width));
+  const c = document.createElement('canvas'); c.width = Math.round(src.width * sc); c.height = Math.round(src.height * sc);
+  const x = c.getContext('2d'); x.filter = 'grayscale(1) contrast(1.3)'; x.drawImage(src, 0, 0, c.width, c.height);
+  // A cropped passage is read as one block, line by line (mode 6). A whole photo may hold two pages,
+  // so it uses automatic layout (mode 3) and the lines are then put back in column order.
+  await tess.setParameters({ tessedit_pageseg_mode: whole ? '3' : '6' });
   const { data } = await tess.recognize(c);
-  return data.text.replace(/-\n(\w)/g, '$1').replace(/([^\n])\n(?!\n)/g, '$1 ').replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n\n').trim();
+  return linesToText(data);
+}
+// Split lines into columns: lines whose horizontal spans overlap belong to the same column.
+function columnsOf(lines) {
+  const parent = lines.map((_, i) => i), find = i => parent[i] === i ? i : (parent[i] = find(parent[i]));
+  for (let i = 0; i < lines.length; i++) for (let j = i + 1; j < lines.length; j++) {
+    const a = lines[i].bbox, b = lines[j].bbox, ov = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
+    if (ov > 0.3 * Math.min(a.x1 - a.x0, b.x1 - b.x0)) parent[find(i)] = find(j);
+  }
+  const cols = {};
+  lines.forEach((l, i) => (cols[find(i)] ||= []).push(l));
+  return Object.values(cols).sort((a, b) => Math.min(...a.map(l => l.bbox.x0)) - Math.min(...b.map(l => l.bbox.x0)));
+}
+// Rebuild the text from Tesseract's lines, sorted by where they sit on the page.
+function linesToText(data) {
+  let lines = (data.lines || []).filter(l => l.text.trim() && (l.confidence ?? 100) > 20);
+  if (!lines.length) return cleanOcr(data.text || '');
+  // Page numbers and stray marks would glue columns together, so they are left out.
+  lines = lines.filter(l => !/^\W*\d{0,4}\W*$/.test(l.text.trim()));
+  return columnsOf(lines).map(rowsToText).filter(Boolean).join('\n\n');
+}
+function rowsToText(lines) {
+  const mid = l => (l.bbox.y0 + l.bbox.y1) / 2;
+  lines = lines.slice().sort((a, b) => mid(a) - mid(b) || a.bbox.x0 - b.bbox.x0);
+  // Lines on the same row (Tesseract sometimes splits one line in two) are joined left to right.
+  const rows = [];
+  for (const l of lines) {
+    const r = rows[rows.length - 1], h = l.bbox.y1 - l.bbox.y0;
+    if (r && Math.abs(mid(l) - r.mid) < h * 0.4) { r.parts.push(l); r.parts.sort((a, b) => a.bbox.x0 - b.bbox.x0); }
+    else rows.push({ mid: mid(l), h, parts: [l] });
+  }
+  const hs = rows.map(r => r.h).sort((a, b) => a - b), lh = hs[Math.floor(hs.length / 2)] || 20;
+  let out = '', prevBottom = null;
+  for (const r of rows) {
+    const text = r.parts.map(l => l.text.trim()).join(' ');
+    const top = Math.min(...r.parts.map(l => l.bbox.y0));
+    if (out) out += prevBottom !== null && top - prevBottom > lh * 0.9 ? '\n\n' : '\n';   // a big gap starts a new paragraph
+    out += text; prevBottom = Math.max(...r.parts.map(l => l.bbox.y1));
+  }
+  return cleanOcr(out);
+}
+const cleanOcr = t => t.replace(/-\n(\w)/g, '$1').replace(/([^\n])\n(?!\n)/g, '$1 ').replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n\n').trim();
+
+// Crop step: show the photo with a box she can drag and resize, then hand back a canvas of the box.
+async function cropPhoto(file, root) {
+  let bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const box = $('#qCrop', root); box.hidden = false;
+  const stage = $('.crop-stage', box), img = $('canvas', stage), sel = $('.crop-sel', stage);
+  let r = { x: .06, y: .06, w: .88, h: .88 };   // fractions of the image
+  const draw = () => {
+    const maxW = stage.parentElement.clientWidth - 28, maxH = Math.min(window.innerHeight * .55, 520);
+    const k = Math.min(maxW / bmp.width, maxH / bmp.height);
+    img.width = Math.round(bmp.width * k); img.height = Math.round(bmp.height * k);
+    stage.style.width = img.width + 'px'; stage.style.height = img.height + 'px';
+    img.getContext('2d').drawImage(bmp, 0, 0, img.width, img.height); place();
+  };
+  const place = () => Object.assign(sel.style, { left: r.x * 100 + '%', top: r.y * 100 + '%', width: r.w * 100 + '%', height: r.h * 100 + '%' });
+  draw();
+  let drag = null;
+  stage.onpointerdown = e => {
+    const b = stage.getBoundingClientRect(), px = (e.clientX - b.left) / b.width, py = (e.clientY - b.top) / b.height;
+    const mode = e.target.dataset.h || (e.target === sel ? 'move' : 'new');
+    drag = { mode, px, py, r0: { ...r } };
+    if (mode === 'new') { r = { x: px, y: py, w: 0, h: 0 }; drag = { mode: 'br', px, py, r0: { ...r } }; }
+    stage.setPointerCapture(e.pointerId); e.preventDefault();
+  };
+  stage.onpointermove = e => {
+    if (!drag) return;
+    const b = stage.getBoundingClientRect(), cl = v => Math.max(0, Math.min(1, v));
+    const px = cl((e.clientX - b.left) / b.width), py = cl((e.clientY - b.top) / b.height), dx = px - drag.px, dy = py - drag.py, o = drag.r0;
+    let x0 = o.x, y0 = o.y, x1 = o.x + o.w, y1 = o.y + o.h;
+    if (drag.mode === 'move') { const mx = Math.max(-x0, Math.min(1 - x1, dx)), my = Math.max(-y0, Math.min(1 - y1, dy)); x0 += mx; x1 += mx; y0 += my; y1 += my; }
+    else { if (drag.mode.includes('l')) x0 = o.x + dx; if (drag.mode.includes('r')) x1 = o.x + o.w + dx; if (drag.mode.includes('t')) y0 = o.y + dy; if (drag.mode.includes('b')) y1 = o.y + o.h + dy; }
+    r = { x: cl(Math.min(x0, x1)), y: cl(Math.min(y0, y1)), w: Math.abs(x1 - x0), h: Math.abs(y1 - y0) }; place();
+  };
+  stage.onpointerup = stage.onpointercancel = () => { drag = null; };
+  $('#cropRot', box).onclick = async () => {
+    const c = document.createElement('canvas'); c.width = bmp.height; c.height = bmp.width;
+    const x = c.getContext('2d'); x.translate(c.width, 0); x.rotate(Math.PI / 2); x.drawImage(bmp, 0, 0);
+    bmp = await createImageBitmap(c); r = { x: 1 - r.y - r.h, y: r.x, w: r.h, h: r.w }; draw();
+  };
+  return new Promise(res => {
+    const done = whole => {
+      box.hidden = true;
+      const q = whole || r.w < .02 || r.h < .02 ? { x: 0, y: 0, w: 1, h: 1 } : r;
+      const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(q.w * bmp.width)); c.height = Math.max(1, Math.round(q.h * bmp.height));
+      c.getContext('2d').drawImage(bmp, q.x * bmp.width, q.y * bmp.height, c.width, c.height, 0, 0, c.width, c.height);
+      c.whole = q.w > .97 && q.h > .97; res(c);
+    };
+    $('#cropOk', box).onclick = () => done(false);
+    $('#cropAll', box).onclick = () => done(true);
+    $('#cropCancel', box).onclick = () => { box.hidden = true; res(null); };
+  });
 }
 
 // ---------- sheets ----------
@@ -504,7 +599,12 @@ function quoteSheet(q = {}) {
       <label class="btn file-btn"><svg><use href="#i-cam"/></svg> Take photo<input type="file" accept="image/*" capture="environment" id="qCam" hidden></label>
       <label class="btn ghost file-btn">From photos<input type="file" accept="image/*" id="qPick" hidden></label>
     </div>
-    <img id="qPrev" class="ocr-prev" hidden alt="Photo of the page">
+    <div class="crop" id="qCrop" hidden>
+      <p class="sub">Drag the box over the passage you want. Drag the corners to resize.</p>
+      <div class="crop-wrap"><div class="crop-stage"><canvas></canvas><div class="crop-sel"><i data-h="tl"></i><i data-h="tr"></i><i data-h="bl"></i><i data-h="br"></i></div></div></div>
+      <div class="row"><button type="button" class="btn" id="cropOk">Read this part</button><button type="button" class="btn ghost" id="cropAll">Whole photo</button><button type="button" class="btn ghost small" id="cropRot">Rotate</button><button type="button" class="btn ghost small" id="cropCancel">Cancel</button></div>
+    </div>
+    <img id="qPrev" class="ocr-prev" hidden alt="The part of the page being read">
     <p class="ocr-status" id="qStatus" hidden></p>
     <label>Quote <small>(delete the lines you don't want)</small><textarea id="qText" required>${esc(q.text || '')}</textarea></label>
     <label>Book<select id="qBook">${bookOptions(q.book ?? p.currentBook)}</select></label>
@@ -512,11 +612,15 @@ function quoteSheet(q = {}) {
     <label>Your note<input id="qNote" value="${esc(q.note || '')}"></label>
     <div class="row"><button class="btn" id="qSave">Save quote</button>${q.id ? '<button class="btn ghost danger" id="qDel">Delete</button>' : ''}</div>`, root => {
     const onFile = async ev => {
-      const f = ev.target.files[0]; if (!f) return;
-      const prev = $('#qPrev', root); prev.src = URL.createObjectURL(f); prev.hidden = false;
-      const st = $('#qStatus', root); st.hidden = false;
+      const f = ev.target.files[0]; ev.target.value = ''; if (!f) return;
+      const st = $('#qStatus', root), prev = $('#qPrev', root);
+      prev.hidden = true; st.hidden = true;
+      const part = await cropPhoto(f, root).catch(e => { console.error(e); return null; });
+      if (!part) return;
+      prev.src = part.toDataURL('image/jpeg', .8); prev.hidden = false;
+      st.hidden = false;
       try {
-        const text = await ocr(f, m => st.textContent = m);
+        const text = await ocr(part, m => st.textContent = m, part.whole);
         const ta = $('#qText', root); ta.value = ta.value ? ta.value + '\n\n' + text : text;
         st.textContent = 'Done. Trim the text to the part you want.'; ta.focus();
       } catch (e) { console.error(e); st.textContent = 'Could not read the photo. Check your connection, or type the quote.'; }
