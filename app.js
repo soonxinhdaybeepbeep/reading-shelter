@@ -293,7 +293,7 @@ function renderPoster(view) {
 }
 
 // ---------- dictionary ----------
-const dictCache = ls.get('dictCache2', {});
+const dictCache = ls.get('dictCache3', {});
 async function lookup(word) {
   const key = word.toLowerCase().trim();
   if (dictCache[key]) return dictCache[key];
@@ -324,10 +324,28 @@ async function lookup(word) {
     const m = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(key)}&langpair=en|vi`).then(r => r.json()).catch(() => null);
     out.main = m?.responseData?.translatedText || '';
   }
-  if (!out.main && !out.groups.length && !out.ipa) throw new Error('No result');
+  // Every sense: English definition + example, from Free Dictionary, or Wiktionary when that has nothing.
+  let full = [];
+  if (Array.isArray(f)) for (const en of f) for (const m of en.meanings || []) for (const d of m.definitions || [])
+    full.push({ pos: m.partOfSpeech, en: d.definition, ex: d.example || '' });
+  if (full.length < 2) {
+    const w = await fetch(`https://en.wiktionary.org/api/rest_v1/page/definition/${encodeURIComponent(key)}`).then(r => r.ok ? r.json() : null).catch(() => null);
+    const strip = h => String(h || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+    const wk = (w?.en || []).flatMap(p => (p.definitions || []).map(d => ({ pos: (p.partOfSpeech || '').toLowerCase(), en: strip(d.definition), ex: strip((d.examples || [])[0] || (d.parsedExamples || [])[0]?.example) })));
+    if (wk.length > full.length) full = wk.filter(x => x.en);
+  }
+  // Keep it readable: at most 5 senses per part of speech, 14 in all, most common part of speech first.
+  const perPos = {};
+  full = full.filter(x => x.en && (perPos[x.pos] = (perPos[x.pos] || 0) + 1) <= 5).slice(0, 14);
+  if (full.length) {
+    const vi = await translateLines(full.map(x => x.en));
+    full.forEach((x, i) => { x.vi = vi[i] || ''; });
+  }
+  out.full = full;
+  if (!out.main && !out.groups.length && !out.ipa && !full.length) throw new Error('No result');
   dictCache[key] = out;
   const keys = Object.keys(dictCache); if (keys.length > 400) delete dictCache[keys[0]];
-  ls.set('dictCache2', dictCache);
+  ls.set('dictCache3', dictCache);
   return out;
 }
 function speak(word, audio) {
@@ -369,8 +387,15 @@ function senseLines(groups, main) {
   return clusters.slice(0, 3).map(c => ({ pos: POS_VI[g.pos] || g.pos, vi: c.vi.join(', ') }));
 }
 const meaningText = lines => lines.map(l => (l.pos ? `(${l.pos}) ` : '') + l.vi).join(' · ');
-const wordLines = w => w.meanings?.length ? senseLines(w.meanings, w.meaning_main) : (w.meaning_vi ? [{ pos: '', vi: w.meaning_vi }] : []);
+const wordLines = w => w.senses_saved?.length ? w.senses_saved.map(x => ({ pos: x.pos, vi: x.vi })) : w.meanings?.length ? senseLines(w.meanings, w.meaning_main) : (w.meaning_vi ? [{ pos: '', vi: w.meaning_vi }] : []);
 
+async function translateLines(lines) {
+  const text = lines.map((l, i) => `${i + 1}. ${l}`).join('\n');
+  const one = await translateVi(text);
+  const parts = one.split(/\n+/).map(x => x.replace(/^\s*\d+\s*[.)]\s*/, '').trim()).filter(Boolean);
+  if (parts.length === lines.length) return parts;
+  return Promise.all(lines.map(l => translateVi(l)));   // numbering got lost: translate one by one
+}
 async function translateVi(text) {
   const j = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=vi&dt=t&dj=1&q=${encodeURIComponent(text)}`).then(r => r.ok ? r.json() : null).catch(() => null);
   if (j) return (j.sentences || []).map(x => x.trans || '').join('').trim();
@@ -390,12 +415,24 @@ async function showEntry(word) {
   const existing = store.list('word').find(w => w.word.toLowerCase() === e.word.toLowerCase());
   const ipas = [e.ipaUK && `<span><b>UK</b>${esc(e.ipaUK)}</span>`, e.ipaUS && `<span><b>US</b>${esc(e.ipaUS)}</span>`].filter(Boolean);
   if (!ipas.length && e.ipa) ipas.push(`<span>${esc(e.ipa)}</span>`);
-  const lines = senseLines(e.groups, e.main);
+  const full = e.full || [];
+  const savedKeys = new Set((existing?.senses_saved || []).map(x => x.en));
+  const isOn = (x, i) => savedKeys.size ? savedKeys.has(x.en) : i === 0;
+  const byPos = [];
+  full.forEach((x, i) => { let g = byPos.find(g => g.pos === x.pos); if (!g) byPos.push(g = { pos: x.pos, items: [] }); g.items.push({ ...x, i }); });
+  const quick = senseLines(e.groups, e.main);
   box.innerHTML = `<article class="entry" style="${tearStyle('en' + e.word)}">
     <div class="hd"><h2 class="w">${esc(e.word)}</h2><button class="icon-btn" id="say" aria-label="Pronounce"><svg><use href="#i-speak"/></svg></button></div>
     <div class="ipas">${ipas.join('') || '<span>No IPA found</span>'}</div>
-    <ol class="senses">${lines.map(l => `<li>${l.pos ? `<b class="pos-tag">${esc(l.pos)}</b>` : ''}<span>${esc(l.vi)}</span></li>`).join('')}</ol>
-    ${lines.length < 2 ? '<p class="sub hint">The dictionary only gave one meaning for this word. Paste the sentence from your book below to see how it reads there.</p>' : ''}
+    ${quick.length ? `<p class="quick">${quick.map(l => `${l.pos ? `<b class="pos-tag">${esc(l.pos)}</b>` : ''}${esc(l.vi)}`).join('<br>')}</p>` : ''}
+    ${full.length ? `<p class="sub hint">All ${full.length} meanings are below. Tap the ones that fit your book, then save.</p>
+    ${byPos.map(g => `<div class="pos"><h3>${esc(g.pos || 'meaning')}</h3>${g.items.map(x => `
+      <button type="button" class="sense-card${isOn(x, x.i) ? ' on' : ''}" data-i="${x.i}" aria-pressed="${isOn(x, x.i)}">
+        <span class="tick" aria-hidden="true"></span>
+        <span class="vi">${esc(x.vi || x.en)}</span>
+        <span class="en">${esc(x.en)}</span>
+        ${x.ex ? `<span class="exm">“${esc(x.ex)}”</span>` : ''}
+      </button>`).join('')}</div>`).join('')}` : '<p class="sub hint">No detailed meanings found for this word. Paste the sentence from your book below to see how it reads there.</p>'}
     <form class="save-bar" id="saveForm">
       <label class="full">Sentence from the book (optional)<textarea id="saveEx" rows="2" placeholder="Paste the sentence where you met this word">${esc(existing?.example || '')}</textarea></label>
       <div class="ctx-row"><button type="button" class="btn ghost small" id="ctxBtn">Translate this sentence</button><p class="ctx" id="ctxOut">${esc(existing?.example_vi || '')}</p></div>
@@ -403,6 +440,8 @@ async function showEntry(word) {
       <button class="btn" type="submit">${existing ? 'Update saved word' : 'Save word'}</button>
     </form>
   </article>`;
+  box.querySelectorAll('.sense-card').forEach(c => c.onclick = () => { c.classList.toggle('on'); c.setAttribute('aria-pressed', c.classList.contains('on')); });
+  const lines = quick;
   $('#say').onclick = () => speak(e.word, e.audio);
   $('#ctxBtn').onclick = async () => {
     const sent = $('#saveEx').value.trim(); if (!sent) { toast('Paste the sentence first'); return; }
@@ -412,11 +451,13 @@ async function showEntry(word) {
   $('#saveForm').onsubmit = ev => {
     ev.preventDefault();
     const book = $('#saveBook').value || null;
-    const meaning = meaningText(lines) || e.main || '';
+    const chosen = [...box.querySelectorAll('.sense-card.on')].map(c => full[+c.dataset.i]).filter(Boolean)
+      .map(x => ({ pos: POS_VI[x.pos] || x.pos, vi: x.vi || x.en, en: x.en, ex: x.ex }));
+    const meaning = chosen.length ? chosen.map(x => (x.pos ? `(${x.pos}) ` : '') + x.vi).join(' · ') : (meaningText(lines) || e.main || '');
     const ctx = $('#ctxOut').textContent.trim();
     store.put('word', {
       ...(existing || {}), id: undefined, word: e.word, ipa: e.ipaUK || e.ipa || e.ipaUS, ipa_us: e.ipaUS, pos: e.groups.map(g => g.pos).join(', '),
-      meaning_vi: meaning, meaning_main: e.main, meanings: e.groups, definition_en: e.definition_en,
+      meaning_vi: meaning, meaning_main: e.main, meanings: e.groups, senses_saved: chosen, definition_en: e.definition_en,
       example: $('#saveEx').value.trim(), example_vi: ctx && !/^(Translating|Could not)/.test(ctx) ? ctx : (existing?.example_vi || ''),
       book, added: existing?.added || nowISO(),
     }, existing?.id);
