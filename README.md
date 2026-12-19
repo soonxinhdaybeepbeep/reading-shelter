@@ -35,6 +35,16 @@ The dot in the top bar shows sync: green is synced, yellow is syncing, red means
 
 The widget shows a different saved word or quote each hour. Tapping it opens the app.
 
+## 5. Explain a passage (optional, uses Claude, costs a little)
+
+The **Explain** screen (link under the Dictionary search box, and on Quotes) and the **Explain this** button on a saved quote send a passage to Claude and show, in Vietnamese, what it says, the terms in it, the background, and why it matters.
+
+1. Create an account at console.anthropic.com, add credit under **Billing**, and create an API key under **API Keys**.
+2. In Supabase, open **Edge Functions > Secrets** and add `ANTHROPIC_API_KEY` with that key. Add `ALLOWED_EMAILS` with your sign-in email, so nobody else who signs up can spend your credit.
+3. Deploy the function in `supabase/functions/explain` as `explain` (Supabase CLI: `supabase functions deploy explain --no-verify-jwt`; the function checks the sign-in itself).
+
+It uses Claude Sonnet 5.5 at low effort. One explanation is roughly 1,000 to 2,500 tokens, about US$0.01 to 0.03. Set the `EXPLAIN_MODEL` secret to `claude-haiku-5-5` to make it much cheaper.
+
 ## How it works
 
 - **Dictionary**: suggestions as you type (Datamuse), Vietnamese meanings grouped by part of speech (Google Translate), UK and US IPA (Free Dictionary API). Pick a book and tap **Save word**. The last book you used is remembered.
@@ -50,4 +60,5 @@ The widget shows a different saved word or quote each hour. Tapping it opens the
 - `scripts/goodreads_sync.py`, `.github/workflows/goodreads.yml`: the Goodreads shelf and cover sync
 - `data/books.json`, `covers/`: filled by that sync
 - `supabase/schema.sql`: the sync table
+- `supabase/functions/explain/`: the Explain function (calls Claude with the key kept in Supabase)
 - `widget/reading-shelter-widget.js`: the Scriptable widget
