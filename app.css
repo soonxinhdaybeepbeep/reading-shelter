@@ -310,3 +310,18 @@ textarea{margin:.8rem 0 .5rem;resize:vertical}
 .crop-sel i[data-h=br]{right:-13px;bottom:-13px;cursor:nwse-resize}
 .crop .row{margin-top:.6rem;flex-wrap:wrap}
 .crop .sub{color:var(--ink,#222);opacity:.75}
+/* explain a passage */
+.explain-link{margin:.6rem 0 0;display:inline-flex}
+#v-explain .panel textarea{width:100%;min-height:140px;border:2px solid var(--ink);border-radius:12px;padding:.6rem .8rem;background:#fff;font-size:16px}
+#v-explain .panel .filter{margin:0 0 .6rem}
+.explain{line-height:1.6}
+.explain h3{font-family:var(--display);font-weight:900;text-transform:uppercase;letter-spacing:-.5px;font-size:18px;margin:1.1rem 0 .3rem;color:var(--blue)}
+.explain h3:first-child{margin-top:0}
+.explain p{margin:.3rem 0}
+.explain dl{margin:0}
+.explain dt{font-weight:700;margin-top:.6rem}
+.explain dd{margin:0 0 0 .8rem}
+.explain .ex-note{background:#fff3c4;border-radius:8px;padding:.4rem .7rem;font-size:15px}
+.sheet .explain{margin-top:1rem;padding:.8rem 1rem;background:#fff;border:2px solid var(--ink);border-radius:12px}
+.item .ex-badge{font-size:12px;font-weight:700;color:#fff;background:var(--blue);border-radius:4px;padding:1px 6px;margin-left:.4rem}
+.sheet .loading,.entry .loading{color:var(--muted);font-size:16px;letter-spacing:0;text-transform:none}

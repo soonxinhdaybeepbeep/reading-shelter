@@ -472,6 +472,54 @@ function renderHistory() {
   $('#dictHistory').innerHTML = h.length && !$('#dictResult').innerHTML ? `<div class="hist"><h2>Recent searches</h2><div class="chips">${h.slice(0, 16).map(w => `<button class="chip" data-w="${esc(w)}">${esc(w)}</button>`).join('')}</div></div>` : '';
 }
 
+// ---------- explain a passage (Claude, through the Supabase "explain" function) ----------
+async function explainPassage(text, bookId) {
+  if (!sync.sb || !sync.user) throw new Error('Sign in first (Settings), so the app can use Explain.');
+  const b = bookById(bookId);
+  const { data, error } = await sync.sb.functions.invoke('explain', { body: { text, book: b?.title || '', author: b?.author || '' } });
+  if (error) {
+    let msg = error.message;
+    try { msg = (await error.context.json()).error || msg; } catch {}
+    throw new Error(msg);
+  }
+  return { gist: data.gist, terms: data.terms || [], context: data.context, why: data.why, note: data.note, at: nowISO() };
+}
+const paras = t => String(t || '').split(/\n+/).filter(Boolean).map(x => `<p>${esc(x)}</p>`).join('');
+function explainHTML(x) {
+  return `<div class="explain">
+    ${x.note ? `<p class="ex-note">${esc(x.note)}</p>` : ''}
+    ${x.gist ? `<h3>Ý chính</h3>${paras(x.gist)}` : ''}
+    ${x.terms?.length ? `<h3>Các khái niệm</h3><dl>${x.terms.map(t => `<dt>${esc(t.term)}</dt><dd>${paras(t.explain)}</dd>`).join('')}</dl>` : ''}
+    ${x.context ? `<h3>Bối cảnh</h3>${paras(x.context)}` : ''}
+    ${x.why ? `<h3>Vì sao quan trọng</h3>${paras(x.why)}` : ''}
+  </div>`;
+}
+function renderExplainView() {
+  const sel = $('#exBook').value || prefs().currentBook || '';
+  $('#exBook').innerHTML = bookOptions(sel);
+  const pending = ls.get('explainDraft', null);
+  if (pending && !$('#exText').value) $('#exText').value = pending;
+}
+async function runExplainView() {
+  const text = $('#exText').value.trim(), bookId = $('#exBook').value || null, out = $('#exOut');
+  if (!text) { toast('Paste a passage first'); return; }
+  ls.set('explainDraft', text);
+  $('#exGo').disabled = true;
+  out.innerHTML = `<p class="loading">Explaining… (about 10–20 seconds)</p>`;
+  try {
+    const x = await explainPassage(text, bookId);
+    out.innerHTML = `<article class="entry" style="${tearStyle('ex' + text.length)}">${explainHTML(x)}
+      <div class="row"><button class="btn" id="exSave">Save as quote with this explanation</button></div></article>`;
+    applyTears(out);
+    $('#exSave').onclick = () => {
+      store.put('quote', { text, book: bookId, page: '', note: '', explain: x, added: nowISO() });
+      if (bookId) setPrefs({ currentBook: bookId });
+      ls.set('explainDraft', null); toast('Saved to Quotes'); $('#exSave').disabled = true;
+    };
+  } catch (e) { out.innerHTML = `<p class="loading">${esc(e.message || e)}</p>`; }
+  $('#exGo').disabled = false;
+}
+
 // ---------- OCR ----------
 let tess;
 async function ocr(src, status, whole = false) {
@@ -610,7 +658,20 @@ function quoteSheet(q = {}) {
     <label>Book<select id="qBook">${bookOptions(q.book ?? p.currentBook)}</select></label>
     <label>Page<input id="qPage" inputmode="numeric" value="${esc(q.page || '')}"></label>
     <label>Your note<input id="qNote" value="${esc(q.note || '')}"></label>
-    <div class="row"><button class="btn" id="qSave">Save quote</button>${q.id ? '<button class="btn ghost danger" id="qDel">Delete</button>' : ''}</div>`, root => {
+    <div id="qExplain">${q.explain ? explainHTML(q.explain) : ''}</div>
+    <div class="row"><button class="btn" id="qSave">Save quote</button><button class="btn ghost" id="qExplainBtn">${q.explain ? 'Explain again' : 'Explain this'}</button>${q.id ? '<button class="btn ghost danger" id="qDel">Delete</button>' : ''}</div>`, root => {
+    let explained = q.explain || null;
+    $('#qExplainBtn', root).onclick = async () => {
+      const text = $('#qText', root).value.trim(); if (!text) { toast('The quote is empty'); return; }
+      const btn = $('#qExplainBtn', root), box = $('#qExplain', root);
+      btn.disabled = true; box.innerHTML = '<p class="loading">Explaining… (about 10–20 seconds)</p>';
+      try {
+        explained = await explainPassage(text, $('#qBook', root).value || null);
+        box.innerHTML = explainHTML(explained);
+        if (q.id) { store.put('quote', { ...store.get(q.id), id: undefined, explain: explained }, q.id); toast('Explanation saved with the quote'); }
+      } catch (e) { box.innerHTML = `<p class="loading">${esc(e.message || e)}</p>`; }
+      btn.disabled = false;
+    };
     const onFile = async ev => {
       const f = ev.target.files[0]; ev.target.value = ''; if (!f) return;
       const st = $('#qStatus', root), prev = $('#qPrev', root);
@@ -629,7 +690,7 @@ function quoteSheet(q = {}) {
     $('#qSave', root).onclick = () => {
       const text = $('#qText', root).value.trim(); if (!text) { toast('The quote is empty'); return; }
       const book = $('#qBook', root).value || null;
-      store.put('quote', { ...q, id: undefined, text, book, page: $('#qPage', root).value.trim(), note: $('#qNote', root).value.trim(), added: q.added || nowISO() }, q.id);
+      store.put('quote', { ...q, id: undefined, text, book, page: $('#qPage', root).value.trim(), note: $('#qNote', root).value.trim(), explain: explained || undefined, added: q.added || nowISO() }, q.id);
       if (book) setPrefs({ currentBook: book });
       sheet.close(); toast('Quote saved'); render();
     };
@@ -863,7 +924,7 @@ function renderQuotes() {
   $('#quotesBook').innerHTML = bookOptions(sel, true);
   const f = normT($('#quotesFilter').value);
   const qs = store.list('quote').filter(q => (!sel || q.book === sel) && (!f || normT(q.text + ' ' + (bookById(q.book)?.title || '') + ' ' + (bookById(q.book)?.author || '') + ' ' + (q.note || '')).includes(f))).sort((a, b) => (b.added || '').localeCompare(a.added || ''));
-  $('#quotesList').innerHTML = qs.map(q => `<div class="item" data-id="${esc(q.id)}" style="${tearStyle('q' + q.id, 5)}" tabindex="0"><span class="qt">${esc(q.text)}</span><small>${esc(bookById(q.book)?.title || '')}${q.page ? ' · ' + esc(pageLabel(q.page)) : ''}</small></div>`).join('')
+  $('#quotesList').innerHTML = qs.map(q => `<div class="item" data-id="${esc(q.id)}" style="${tearStyle('q' + q.id, 5)}" tabindex="0"><span class="qt">${esc(q.text)}</span><small>${esc(bookById(q.book)?.title || '')}${q.page ? ' · ' + esc(pageLabel(q.page)) : ''}${q.explain ? '<span class="ex-badge">explained</span>' : ''}</small></div>`).join('')
     || (f ? `<p class="sub">No quotes match that search.</p>` : '') || `<div class="empty" style="${tearStyle('eq')}"><h2>No quotes yet</h2><p>Tap Add quote and take a photo of the page. The text is pulled out for you.</p></div>`;
 }
 let shelf = ls.get('shelf', 'currently-reading');
@@ -1084,14 +1145,15 @@ let view = 'today';
 function render() {
   const h = location.hash.slice(1) || 'today';
   const [v, arg] = h.split('/');
-  view = ['today', 'dictionary', 'words', 'quotes', 'books', 'settings', 'book'].includes(v) ? v : 'today';
+  view = ['today', 'dictionary', 'explain', 'words', 'quotes', 'books', 'settings', 'book'].includes(v) ? v : 'today';
   $$('.view').forEach(s => s.classList.toggle('on', s.id === 'v-' + view));
-  $$('.tabs a').forEach(a => a.toggleAttribute('aria-current', a.dataset.v === view || (view === 'book' && a.dataset.v === 'books')));
+  $$('.tabs a').forEach(a => a.toggleAttribute('aria-current', a.dataset.v === view || (view === 'book' && a.dataset.v === 'books') || (view === 'explain' && a.dataset.v === 'dictionary')));
   $$('.tabs a[aria-current]').forEach(a => a.setAttribute('aria-current', 'page'));
   document.body.classList.remove('quotes-bg');
   renderPoster(view);
   if (view === 'today') renderToday();
   if (view === 'dictionary') { renderHistory(); }
+  if (view === 'explain') renderExplainView();
   if (view === 'words') renderWords();
   if (view === 'quotes') { renderQuotes(); document.body.classList.add('quotes-bg'); }
   if (view === 'books') renderBooks();
@@ -1122,6 +1184,8 @@ window.addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
   $('#suggest').addEventListener('click', e => { const b = e.target.closest('button'); if (b) showEntry(b.dataset.w); });
   $('#dictHistory').addEventListener('click', e => { const b = e.target.closest('[data-w]'); if (b) showEntry(b.dataset.w); });
 
+  $('#exGo').onclick = runExplainView;
+  $('#exClear').onclick = () => { $('#exText').value = ''; $('#exOut').innerHTML = ''; ls.set('explainDraft', null); $('#exText').focus(); };
   $('#wordsBook').onchange = renderWords; $('#wordsFilter').oninput = renderWords;
   $('#wordsList').addEventListener('click', e => { const i = e.target.closest('[data-id]'); if (i) wordSheet(store.get(i.dataset.id)); });
   $('#quotesBook').onchange = renderQuotes;

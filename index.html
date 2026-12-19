@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;700&family=Playfair+Display:wght@700;900&family=Montserrat:wght@600;700&family=Patrick+Hand&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=18">
+<link rel="stylesheet" href="app.css?v=19">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -76,8 +76,21 @@
       <button type="button" class="clear" id="dictClear" aria-label="Clear"><svg><use href="#i-x"/></svg></button>
     </form>
     <ul class="suggest" id="suggest" role="listbox"></ul>
+    <a class="btn ghost small explain-link" href="#explain">Don't understand a passage? Explain it</a>
     <div id="dictResult"></div>
     <div id="dictHistory"></div>
+  </section>
+
+  <!-- EXPLAIN -->
+  <section class="view" id="v-explain">
+    <div class="poster short" data-title="Explain|this" data-seed="explain"></div>
+    <div class="panel torn-box">
+      <p class="sub">Paste or dictate a passage you don't fully get. You get the terms, the background and why it matters, in Vietnamese.</p>
+      <textarea id="exText" rows="5" placeholder="e.g. China joining the WTO shook the world that year."></textarea>
+      <select id="exBook" aria-label="Book" class="filter"></select>
+      <div class="row"><button class="btn" id="exGo">Explain</button><button class="btn ghost small" id="exClear">Clear</button></div>
+    </div>
+    <div id="exOut"></div>
   </section>
 
   <!-- WORDS -->
@@ -96,7 +109,7 @@
     <div class="poster" data-title="Quotes" data-seed="quotes"></div>
     <div class="list-head">
 
-      <div class="row"><label class="btn ghost file-btn">Import Kindle clippings<input type="file" id="clipFile2" accept=".txt,text/plain" hidden></label>
+      <div class="row"><a class="btn ghost" href="#explain">Explain a passage</a><label class="btn ghost file-btn">Import Kindle clippings<input type="file" id="clipFile2" accept=".txt,text/plain" hidden></label>
       <button class="btn" id="addQuote"><svg><use href="#i-plus"/></svg> Add quote</button></div>
     </div>
     <input id="quotesFilter" class="filter" type="search" placeholder="Search quotes, books, authors" aria-label="Search quotes">
@@ -215,7 +228,7 @@
 <dialog id="sheet" class="sheet"><div id="sheetBody"></div></dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="config.js?v=18"></script>
-<script type="module" src="app.js?v=18"></script>
+<script src="config.js?v=19"></script>
+<script type="module" src="app.js?v=19"></script>
 </body>
 </html>
