@@ -63,9 +63,20 @@ const store = {
       const l = this.items[r.id];
       if (!l || r.updated_at > l.updated_at) { this.items[r.id] = { id: r.id, kind: r.kind, data: r.data, updated_at: r.updated_at, deleted: r.deleted }; this.dirty.delete(r.id); changed = true; }
     }
-    if (changed) this.save(); return changed;
+    if (changed) { this.save(); scrubBadMeanings(); } return changed;
   },
 };
+// Earlier versions could save MyMemory's quota warning as a meaning. Remove it wherever it was saved.
+const BAD_MEANING = /MYMEMORY WARNING|YOU USED ALL AVAILABLE FREE TRANSLATIONS/i;
+function scrubBadMeanings() {
+  for (const w of store.list('word')) {
+    const bad = BAD_MEANING.test(JSON.stringify(w)); if (!bad) continue;
+    const senses = (w.senses_saved || []).map(x => BAD_MEANING.test(x.vi || '') ? { ...x, vi: '' } : x);
+    const meaning = senses.some(x => x.vi) ? senses.filter(x => x.vi).map(x => (x.pos ? `(${x.pos}) ` : '') + x.vi).join(' · ') : '';
+    store.put('word', { ...w, id: undefined, senses_saved: senses, meaning_vi: BAD_MEANING.test(w.meaning_vi || '') ? meaning : w.meaning_vi,
+      meaning_main: BAD_MEANING.test(w.meaning_main || '') ? '' : w.meaning_main, example_vi: BAD_MEANING.test(w.example_vi || '') ? '' : w.example_vi }, w.id);
+  }
+}
 const prefs = () => store.get('prefs') || { currentBook: null, dailyCount: 10, dailyMix: 'both' };
 const setPrefs = p => store.put('prefs', { ...prefs(), ...p }, 'prefs');
 
@@ -293,11 +304,11 @@ function renderPoster(view) {
 }
 
 // ---------- dictionary ----------
-const dictCache = ls.get('dictCache3', {});
+const dictCache = ls.get('dictCache4', {});
 async function lookup(word) {
   const key = word.toLowerCase().trim();
   if (dictCache[key]) return dictCache[key];
-  const gt = fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=vi&hl=en&dt=t&dt=bd&dj=1&q=${encodeURIComponent(key)}`).then(r => r.ok ? r.json() : null).catch(() => null);
+  const gt = googleTranslate(key, true);
   const fd = fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(key)}`).then(r => r.ok ? r.json() : null).catch(() => null);
   let [g, f] = await Promise.all([gt, fd]);
   const out = { word: key, ipaUK: '', ipaUS: '', ipa: '', main: '', groups: [], senses: {}, definition_en: '', audio: '' };
@@ -321,8 +332,7 @@ async function lookup(word) {
     out.main = (g.sentences || []).map(s => s.trans || '').join('').trim();
     out.groups = (g.dict || []).map(d => ({ pos: d.pos, terms: (d.entry || []).slice(0, 12).map(e => ({ vi: e.word, en: (e.reverse_translation || []).slice(0, 4).join(', ') })) }));
   } else {
-    const m = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(key)}&langpair=en|vi`).then(r => r.json()).catch(() => null);
-    out.main = m?.responseData?.translatedText || '';
+    out.main = await translateVi(key);
   }
   // Every sense: English definition + example, from Free Dictionary, or Wiktionary when that has nothing.
   let full = [];
@@ -343,9 +353,11 @@ async function lookup(word) {
   }
   out.full = full;
   if (!out.main && !out.groups.length && !out.ipa && !full.length) throw new Error('No result');
+  // Keep a result without Vietnamese out of the cache, so the next search tries the translators again.
+  if (!(out.main || out.groups.length) || out.full.some(x => !x.vi)) return out;
   dictCache[key] = out;
   const keys = Object.keys(dictCache); if (keys.length > 400) delete dictCache[keys[0]];
-  ls.set('dictCache3', dictCache);
+  ls.set('dictCache4', dictCache);
   return out;
 }
 function speak(word, audio) {
@@ -392,15 +404,70 @@ const wordLines = w => w.senses_saved?.length ? w.senses_saved.map(x => ({ pos: 
 async function translateLines(lines) {
   const text = lines.map((l, i) => `${i + 1}. ${l}`).join('\n');
   const one = await translateVi(text);
+  if (!one) return lines.map(() => '');   // every translator failed: don't retry line by line
   const parts = one.split(/\n+/).map(x => x.replace(/^\s*\d+\s*[.)]\s*/, '').trim()).filter(Boolean);
   if (parts.length === lines.length) return parts;
-  return Promise.all(lines.map(l => translateVi(l)));   // numbering got lost: translate one by one
+  // Numbering got lost: translate one by one, in turn, so the translators don't see a burst of requests.
+  const out = [];
+  for (const l of lines) out.push(await translateVi(l));
+  return out;
 }
+// ---------- translation (English → Vietnamese) ----------
+// 1. Google Translate's free endpoint: no key, no daily quota, but it briefly blocks an address
+//    that sends many requests at once, so it is retried with a short wait.
+// 2. Microsoft's free Edge translator: no key, no daily quota. Used when Google keeps refusing.
+// 3. MyMemory: has a daily quota, so it is the last resort, and its warnings are never returned as a meaning.
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const BAD_TRANSLATION = /MYMEMORY WARNING|YOU USED ALL AVAILABLE|QUERY LENGTH LIMIT|INVALID (SOURCE|TARGET) LANGUAGE|PLEASE SELECT TWO DISTINCT|TOO MANY REQUESTS/i;
+const cleanVi = t => (t = String(t || '').trim()) && !BAD_TRANSLATION.test(t) ? t : '';
+async function googleTranslate(text, withDict = false) {
+  const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=vi&hl=en&dt=t${withDict ? '&dt=bd' : ''}&dj=1`;
+  for (const wait of [0, 400, 1200]) {
+    if (wait) await sleep(wait);
+    // POST keeps long text out of the URL. A form body is a "simple" request, so the browser sends no preflight.
+    const j = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body: 'q=' + encodeURIComponent(text) })
+      .then(r => r.ok ? r.json() : null).catch(() => null);
+    if (j?.sentences) return j;
+  }
+  return null;
+}
+let msToken = null;
+async function microsoftTranslate(text) {
+  try {
+    if (!msToken || msToken.exp < Date.now()) {
+      const t = await fetch('https://edge.microsoft.com/translate/auth').then(r => r.ok ? r.text() : '');
+      if (!t) return '';
+      msToken = { t, exp: Date.now() + 8 * 60 * 1000 };   // tokens last 10 minutes
+    }
+    const r = await fetch('https://api-edge.cognitive.microsofttranslator.com/translate?from=en&to=vi&api-version=3.0', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + msToken.t, 'Content-Type': 'application/json' }, body: JSON.stringify([{ Text: text }]),
+    });
+    if (r.status === 401) msToken = null;
+    if (!r.ok) return '';
+    const j = await r.json();
+    return cleanVi(j?.[0]?.translations?.[0]?.text);
+  } catch { return ''; }
+}
+async function myMemoryTranslate(text) {
+  if (text.length > 480) return '';   // over MyMemory's limit per request
+  const m = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=en|vi`).then(r => r.ok ? r.json() : null).catch(() => null);
+  if (!m || Number(m.responseStatus) !== 200 || m.quotaFinished) return '';
+  return cleanVi(m.responseData?.translatedText);
+}
+const viCache = ls.get('viCache', {});
 async function translateVi(text) {
-  const j = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=vi&dt=t&dj=1&q=${encodeURIComponent(text)}`).then(r => r.ok ? r.json() : null).catch(() => null);
-  if (j) return (j.sentences || []).map(x => x.trans || '').join('').trim();
-  const m = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=en|vi`).then(r => r.json()).catch(() => null);
-  return m?.responseData?.translatedText || '';
+  text = String(text || '').trim(); if (!text) return '';
+  if (viCache[text]) return viCache[text];
+  const g = await googleTranslate(text);
+  const out = cleanVi(g && (g.sentences || []).map(x => x.trans || '').join(''))
+    || await microsoftTranslate(text)
+    || await myMemoryTranslate(text);
+  if (out) {
+    viCache[text] = out;
+    const ks = Object.keys(viCache); if (ks.length > 600) delete viCache[ks[0]];
+    ls.set('viCache', viCache);
+  }
+  return out;
 }
 async function showEntry(word) {
   word = word.trim(); if (!word) return;
@@ -1192,5 +1259,6 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 await loadGoodreads();
 processInbox();
+scrubBadMeanings();
 render();
 sync.init();
